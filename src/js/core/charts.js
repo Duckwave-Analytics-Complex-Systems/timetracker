@@ -3,6 +3,7 @@
 // renders dark in the app (css/project.css) and light in the printable
 // report (js/project/report-style.js).
 import { addDays, daysBetween, escapeHtml, fmtDate } from './format.js';
+import { L as tr } from '../project/text.js';
 
 const r2 = (v) => Math.round(v * 100) / 100;
 
@@ -29,7 +30,7 @@ export function weeklyBarsSvg(weeks, { W = 560, H = 190 } = {}) {
   const L = 36, R = 8, T = 14, B = 24;
   const plotW = W - L - R, plotH = H - T - B;
   const maxH = Math.max(0, ...weeks.map((w) => w.hours));
-  if (maxH === 0) return '<div class="ch-empty">No hours tracked in this period yet.</div>';
+  if (maxH === 0) return `<div class="ch-empty">${tr('charts.noWeeklyHours', 'No hours tracked in this period yet.')}</div>`;
 
   const { step, top } = niceScale(maxH);
   const s = [`<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Hours per week">`];
@@ -49,7 +50,7 @@ export function weeklyBarsSvg(weeks, { W = 560, H = 190 } = {}) {
       if (n <= 14) s.push(`<text class="ch-value" x="${r2(cx)}" y="${r2(T + plotH - h - 4)}" text-anchor="middle">${w.hours.toFixed(w.hours < 10 ? 1 : 0)}</text>`);
     }
     if ((n - 1 - i) % every === 0) {
-      s.push(`<text class="ch-label${cur ? ' strong' : ''}" x="${r2(cx)}" y="${H - 7}" text-anchor="middle">${escapeHtml(cur ? 'This wk' : fmtDate(w.start, { month: 'short', day: 'numeric' }))}</text>`);
+      s.push(`<text class="ch-label${cur ? ' strong' : ''}" x="${r2(cx)}" y="${H - 7}" text-anchor="middle">${escapeHtml(cur ? tr('charts.thisWeek', 'This wk') : fmtDate(w.start, { month: 'short', day: 'numeric' }))}</text>`);
     }
   });
   return s.join('') + '</svg>';
@@ -62,7 +63,7 @@ export function burnupSvg(series, { W = 560, H = 220 } = {}) {
   const { start, days, actual, planned, budgetH, base = 0, todayIndex, dueIndex } = series;
   const lastActual = actual.length ? actual[actual.length - 1].value : 0;
   const maxV = Math.max(lastActual, budgetH || 0, ...(planned || []).map((p) => p.value));
-  if (maxV === 0) return '<div class="ch-empty">Track time or set a budget to see the burn-up chart.</div>';
+  if (maxV === 0) return `<div class="ch-empty">${tr('charts.noBurnup', 'Track time or set a budget to see the burn-up chart.')}</div>`;
 
   const { step, top } = niceScale(maxV * 1.08, 5);
   const s = [`<svg class="ch" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative hours versus plan">`];
@@ -78,7 +79,7 @@ export function burnupSvg(series, { W = 560, H = 220 } = {}) {
   if (budgetH) {
     const y = r2(yOf(budgetH));
     s.push(`<line class="ch-budget" x1="${L}" x2="${W - R}" y1="${y}" y2="${y}"/>`);
-    s.push(`<text class="ch-label ch-budget-label" x="${L + 4}" y="${r2(y - 4)}">Budget ${Math.round(budgetH)} h</text>`);
+    s.push(`<text class="ch-label ch-budget-label" x="${L + 4}" y="${r2(y - 4)}">${tr('charts.budgetLine', 'Budget {hours} h', { hours: Math.round(budgetH) })}</text>`);
   }
   if (dueIndex != null && dueIndex >= 0 && dueIndex < days) {
     const x = r2(xOf(dueIndex + 1));
@@ -98,7 +99,7 @@ export function burnupSvg(series, { W = 560, H = 220 } = {}) {
   if (todayIndex >= 0 && todayIndex < days) {
     const x = r2(xOf(todayIndex + 1));
     s.push(`<line class="ch-today" x1="${x}" x2="${x}" y1="${T - 4}" y2="${T + plotH}"/>`);
-    s.push(`<text class="ch-label ch-today-label" x="${x}" y="${T - 6}" text-anchor="middle">Today</text>`);
+    s.push(`<text class="ch-label ch-today-label" x="${x}" y="${T - 6}" text-anchor="middle">${tr('charts.today', 'Today')}</text>`);
   }
   return s.join('') + '</svg>';
 }
@@ -121,7 +122,7 @@ export function donutSvg(fraction, caption, size = 104) {
  * opts: { start, end, today, due, completion }
  */
 export function ganttSvg(rows, { start, end, today, due, W = 760 } = {}) {
-  if (!rows.length) return '<div class="ch-empty">No phases scheduled yet.</div>';
+  if (!rows.length) return `<div class="ch-empty">${tr('charts.noPhases', 'No phases scheduled yet.')}</div>`;
   const LBL = 190, R = 30, HEAD = 24, ROW = 24;
   const H = HEAD + rows.length * ROW + 6;
   const days = daysBetween(start, end) + 1;

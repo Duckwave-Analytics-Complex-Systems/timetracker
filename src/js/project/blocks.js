@@ -4,24 +4,27 @@
 import { escapeHtml, fmtDate, fmtDay, fmtHM, fmtHours, fmtTime, pct } from '../core/format.js';
 import { moneyOf } from '../core/money.js';
 import { bill, billedPeople } from '../core/model.js';
-import { HEALTH, isMilestone, phaseStatusLabel } from './metrics.js';
+import { HEALTH, isMilestone } from './metrics.js';
+import { L, healthText, noteText, statusText } from './text.js';
 
 export const pill = (tone, text) => `<span class="pill tone-${tone}">${escapeHtml(text)}</span>`;
 
 export function healthPill(m) {
   const h = HEALTH[m.health];
-  return pill(h.tone, h.label);
+  return pill(h.tone, healthText(m.health));
 }
 
 export function notesHtml(notes) {
   if (!notes.length) return '';
-  return `<ul class="notes">${notes.map((n) => `<li class="tone-${n.tone}">${escapeHtml(n.text)}</li>`).join('')}</ul>`;
+  return `<ul class="notes">${notes.map((n) => `<li class="tone-${n.tone}">${escapeHtml(noteText(n))}</li>`).join('')}</ul>`;
 }
 
 function dueText(m) {
-  if (m.daysLeft == null) return 'no due date';
-  if (m.daysLeft === 0) return 'due today';
-  return m.daysLeft > 0 ? `in ${m.daysLeft} day${m.daysLeft === 1 ? '' : 's'}` : `${-m.daysLeft} day${m.daysLeft === -1 ? '' : 's'} overdue`;
+  if (m.daysLeft == null) return L('pdf.noDueDate', 'no due date');
+  if (m.daysLeft === 0) return L('pdf.dueToday', 'due today');
+  return m.daysLeft > 0
+    ? L('pdf.inDays', { one: 'in {count} day', other: 'in {count} days' }, { count: m.daysLeft })
+    : L('pdf.daysOverdue', { one: '{count} day overdue', other: '{count} days overdue' }, { count: -m.daysLeft });
 }
 
 function tile(label, value, sub, tone = '') {
@@ -30,22 +33,25 @@ function tile(label, value, sub, tone = '') {
 
 /** Headline numbers. */
 export function kpiTilesHtml(m, project, totalSeconds) {
-  const budgetSource = project.budget_hours > 0 ? 'project budget' : m.budgetH ? 'sum of phase estimates' : 'not set';
+  const budgetSource = project.budget_hours > 0 ? L('pdf.projectBudget', 'project budget')
+    : m.budgetH ? L('pdf.sumOfEstimates', 'sum of phase estimates') : L('pdf.notSet', 'not set');
   const over = m.remainingH != null && m.remainingH < 0;
   const tiles = [
-    tile('Hours spent', fmtHours(m.spentH), m.weeklyPace > 0 ? `${fmtHours(m.weeklyPace)}/week recently` : 'no recent activity'),
-    tile('Budget', fmtHours(m.budgetH), budgetSource),
-    tile(over ? 'Over budget by' : 'Hours remaining', m.remainingH == null ? '—' : fmtHours(Math.abs(m.remainingH)),
-      m.budgetUsed == null ? 'set a budget to track' : `${pct(m.budgetUsed)} of budget used`, over ? 'bad' : ''),
-    tile('Due date', m.due ? fmtDate(m.due, { month: 'short', day: 'numeric', year: 'numeric' }) : '—', dueText(m),
+    tile(L('pdf.hoursSpent', 'Hours spent'), fmtHours(m.spentH), m.weeklyPace > 0
+      ? L('pdf.perWeekRecently', '{pace}/week recently', { pace: fmtHours(m.weeklyPace) }) : L('pdf.noRecentActivity', 'no recent activity')),
+    tile(L('pdf.budget', 'Budget'), fmtHours(m.budgetH), budgetSource),
+    tile(over ? L('pdf.overBudgetBy', 'Over budget by') : L('pdf.hoursRemaining', 'Hours remaining'), m.remainingH == null ? '—' : fmtHours(Math.abs(m.remainingH)),
+      m.budgetUsed == null ? L('pdf.setBudgetToTrack', 'set a budget to track') : L('pdf.budgetUsedPct', '{pct} of budget used', { pct: pct(m.budgetUsed) }), over ? 'bad' : ''),
+    tile(L('pdf.dueDate', 'Due date'), m.due ? fmtDate(m.due, { month: 'short', day: 'numeric', year: 'numeric' }) : '—', dueText(m),
       m.daysLeft != null && m.daysLeft < 0 && m.health !== 'done' ? 'bad' : ''),
-    tile('Forecast finish', m.forecastFinish ? fmtDate(m.forecastFinish, { month: 'short', day: 'numeric', year: 'numeric' }) : '—',
-      m.forecastFinish ? 'at the recent pace' : m.health === 'done' ? 'completed' : 'needs recent activity',
+    tile(L('pdf.forecastFinish', 'Forecast finish'), m.forecastFinish ? fmtDate(m.forecastFinish, { month: 'short', day: 'numeric', year: 'numeric' }) : '—',
+      m.forecastFinish ? L('pdf.atRecentPace', 'at the recent pace')
+        : m.health === 'done' ? L('pdf.completed', 'completed') : L('pdf.needsRecentActivity', 'needs recent activity'),
       m.forecastFinish && m.due && m.forecastFinish > m.due ? 'warn' : ''),
   ];
   if (project.hourly_rate > 0) {
-    const people = billedPeople(project) > 1 ? ` × ${billedPeople(project)} people` : '';
-    tiles.push(tile('Billed to date', moneyOf(project, bill(project, totalSeconds)), `${moneyOf(project, project.hourly_rate)}/h${people}`, 'money'));
+    const people = billedPeople(project) > 1 ? ` × ${L('pdf.people', { one: '{count} person', other: '{count} people' }, { count: billedPeople(project) })}` : '';
+    tiles.push(tile(L('pdf.billedToDate', 'Billed to date'), moneyOf(project, bill(project, totalSeconds)), `${moneyOf(project, project.hourly_rate)}/h${people}`, 'money'));
   }
   return `<div class="kpis">${tiles.join('')}</div>`;
 }
@@ -64,27 +70,28 @@ function bar(label, fraction, { tone = 'accent', marker = null, markerLabel = ''
 /** Work done vs time elapsed vs budget spent: the three numbers that tell the story. */
 export function progressBarsHtml(m) {
   const workDetail = m.completion == null
-    ? 'Add phases with a progress % in the Schedule tab.'
-    : `Plan for today: ${pct(m.planned)} <span class="pbar-key"></span>`;
+    ? L('pdf.addPhases', 'Add phases with a progress % in the Schedule tab.')
+    : `${L('pdf.planForToday', 'Plan for today: {pct}', { pct: pct(m.planned) })} <span class="pbar-key"></span>`;
   const timeDetail = m.timelineElapsed == null
-    ? 'Set start and due dates.'
+    ? L('pdf.setDates', 'Set start and due dates.')
     : `${fmtDate(m.start, { month: 'short', day: 'numeric' })} → ${fmtDate(m.due)}`;
-  const budgetDetail = m.budgetH == null ? 'Set a budget or phase estimates.' : `${fmtHours(m.spentH)} of ${fmtHours(m.budgetH)}`;
+  const budgetDetail = m.budgetH == null ? L('pdf.setBudget', 'Set a budget or phase estimates.')
+    : L('pdf.spentOfBudget', '{spent} of {budget}', { spent: fmtHours(m.spentH), budget: fmtHours(m.budgetH) });
   return `
     <div class="pbars">
-      ${bar('Work completed', m.completion, { tone: 'accent', marker: m.completion == null ? null : m.planned, markerLabel: 'Planned by today', detail: workDetail })}
-      ${bar('Timeline elapsed', m.timelineElapsed, { tone: 'info', detail: timeDetail })}
-      ${bar('Budget used', m.budgetUsed, { tone: m.budgetUsed > 1 ? 'bad' : m.budgetUsed > (m.completion ?? 1) + 0.1 ? 'warn' : 'money', detail: budgetDetail })}
+      ${bar(L('pdf.workCompleted', 'Work completed'), m.completion, { tone: 'accent', marker: m.completion == null ? null : m.planned, markerLabel: L('pdf.plannedByToday', 'Planned by today'), detail: workDetail })}
+      ${bar(L('pdf.timelineElapsed', 'Timeline elapsed'), m.timelineElapsed, { tone: 'info', detail: timeDetail })}
+      ${bar(L('pdf.budgetUsed', 'Budget used'), m.budgetUsed, { tone: m.budgetUsed > 1 ? 'bad' : m.budgetUsed > (m.completion ?? 1) + 0.1 ? 'warn' : 'money', detail: budgetDetail })}
     </div>`;
 }
 
 /** Per-phase hours: tracked vs estimate, progress and status. */
 export function phaseTableHtml(m) {
   if (!m.phaseRows.length && m.unassignedH < 0.01) {
-    return '<div class="empty-note">No phases yet. Build the schedule in the Schedule tab to split hours by phase.</div>';
+    return `<div class="empty-note">${L('pdf.noPhases', 'No phases yet. Build the schedule in the Schedule tab to split hours by phase.')}</div>`;
   }
   const rows = m.phaseRows.map((r) => {
-    const st = phaseStatusLabel(r);
+    const st = statusText(r);
     const ms = isMilestone(r);
     const dates = ms ? fmtDay(r.start_day, true) : `${fmtDay(r.start_day)} → ${fmtDay(r.end_day, true)}`;
     return `
@@ -101,7 +108,7 @@ export function phaseTableHtml(m) {
   if (m.unassignedH >= 0.01) {
     rows.push(`
       <tr class="muted-row">
-        <td><span class="dot" style="background:var(--cat-other)"></span>Unassigned</td>
+        <td><span class="dot" style="background:var(--cat-other)"></span>${L('pdf.unassigned', 'Unassigned')}</td>
         <td></td><td></td><td></td>
         <td class="num">${fmtHours(m.unassignedH)}</td><td class="num">—</td><td class="num">—</td>
       </tr>`);
@@ -110,10 +117,10 @@ export function phaseTableHtml(m) {
   return `
     <div class="table-wrap">
       <table class="ptable">
-        <thead><tr><th>Phase</th><th>Dates</th><th>Status</th><th class="num">Progress</th><th class="num">Tracked</th><th class="num">Estimate</th><th class="num">Remaining</th></tr></thead>
+        <thead><tr><th>${L('pdf.phase', 'Phase')}</th><th>${L('pdf.dates', 'Dates')}</th><th>${L('pdf.status', 'Status')}</th><th class="num">${L('pdf.progress', 'Progress')}</th><th class="num">${L('pdf.tracked', 'Tracked')}</th><th class="num">${L('pdf.estimate', 'Estimate')}</th><th class="num">${L('pdf.remaining', 'Remaining')}</th></tr></thead>
         <tbody>${rows.join('')}</tbody>
         <tfoot><tr>
-          <td>Total</td><td></td><td></td>
+          <td>${L('pdf.total', 'Total')}</td><td></td><td></td>
           <td class="num">${pct(m.completion)}</td>
           <td class="num">${fmtHours(m.spentH)}</td>
           <td class="num">${m.estimatedH > 0 ? fmtHours(m.estimatedH) : '—'}</td>
@@ -142,7 +149,7 @@ export function sessionTableHtml(rows, { editable = false } = {}) {
   return `
     <div class="table-wrap">
       <table class="ptable">
-        <thead><tr><th>Date</th><th>Time</th>${showPerson ? '<th>Person</th>' : ''}<th class="num">Tracked</th><th>Phase</th><th>Feature</th><th>Note</th></tr></thead>
+        <thead><tr><th>${L('pdf.date', 'Date')}</th><th>${L('pdf.time', 'Time')}</th>${showPerson ? `<th>${L('pdf.person', 'Person')}</th>` : ''}<th class="num">${L('pdf.tracked', 'Tracked')}</th><th>${L('pdf.phase', 'Phase')}</th><th>${L('pdf.feature', 'Feature')}</th><th>${L('pdf.note', 'Note')}</th></tr></thead>
         <tbody>${body.join('')}</tbody>
       </table>
     </div>`;
@@ -159,7 +166,7 @@ export function featureTableHtml(m, { editable = false } = {}) {
   if (m.featureUnassignedH >= 0.01) {
     rows.push(`
       <tr class="muted-row">
-        <td><span class="dot" style="background:var(--cat-other)"></span>Unassigned</td>
+        <td><span class="dot" style="background:var(--cat-other)"></span>${L('pdf.unassigned', 'Unassigned')}</td>
         <td class="num">${fmtHours(m.featureUnassignedH)}</td>
         <td class="num">${pct(m.spentH > 0 ? m.featureUnassignedH / m.spentH : 0)}</td>
       </tr>`);
@@ -167,38 +174,38 @@ export function featureTableHtml(m, { editable = false } = {}) {
   return `
     <div class="table-wrap">
       <table class="ptable">
-        <thead><tr><th>Feature</th><th class="num">Tracked</th><th class="num">Share</th></tr></thead>
+        <thead><tr><th>${L('pdf.feature', 'Feature')}</th><th class="num">${L('pdf.tracked', 'Tracked')}</th><th class="num">${L('pdf.share', 'Share')}</th></tr></thead>
         <tbody>${rows.join('')}</tbody>
-        <tfoot><tr><td>Total</td><td class="num">${fmtHours(m.spentH)}</td><td></td></tr></tfoot>
+        <tfoot><tr><td>${L('pdf.total', 'Total')}</td><td class="num">${fmtHours(m.spentH)}</td><td></td></tr></tfoot>
       </table>
     </div>`;
 }
 
 /** Hours per person. With `removable`, rows have the Team tab's Remove button. */
 export function memberTableHtml(members, totalSeconds, { removable = false } = {}) {
-  const roles = { owner: 'Owner', member: 'Member', former: '' };
+  const roles = { owner: L('pdf.owner', 'Owner'), member: L('pdf.member', 'Member'), former: '' };
   const rows = members.map((m) => `
     <tr>
-      <td>${escapeHtml(m.display_name)}${m.is_me ? ' <span class="muted">(you)</span>' : ''}</td>
+      <td>${escapeHtml(m.display_name)}${m.is_me ? ` <span class="muted">${L('pdf.you', '(you)')}</span>` : ''}</td>
       <td>${roles[m.role] ?? ''}</td>
       <td class="num">${fmtHours(m.seconds / 3600)}</td>
       <td class="num">${pct(totalSeconds > 0 ? m.seconds / totalSeconds : 0)}</td>
-      ${removable ? `<td class="num">${m.role === 'member' && !m.is_me ? `<button type="button" class="btn-secondary" data-remove="${escapeHtml(m.user_id)}">Remove</button>` : ''}</td>` : ''}
+      ${removable ? `<td class="num">${m.role === 'member' && !m.is_me ? `<button type="button" class="btn-secondary" data-remove="${escapeHtml(m.user_id)}">${L('pdf.remove', 'Remove')}</button>` : ''}</td>` : ''}
     </tr>`);
   return `
     <div class="table-wrap">
       <table class="ptable">
-        <thead><tr><th>Person</th><th>Role</th><th class="num">Tracked</th><th class="num">Share</th>${removable ? '<th></th>' : ''}</tr></thead>
+        <thead><tr><th>${L('pdf.person', 'Person')}</th><th>${L('pdf.role', 'Role')}</th><th class="num">${L('pdf.tracked', 'Tracked')}</th><th class="num">${L('pdf.share', 'Share')}</th>${removable ? '<th></th>' : ''}</tr></thead>
         <tbody>${rows.join('')}</tbody>
       </table>
     </div>`;
 }
 
 /** Legend for the cumulative-hours chart. */
-export const burnupLegendHtml = `
+export const burnupLegendHtml = () => `
   <div class="ch-legend">
-    <span><i class="lg-actual"></i>Tracked</span>
-    <span><i class="lg-plan"></i>Plan</span>
-    <span><i class="lg-budget"></i>Budget</span>
-    <span><i class="lg-today"></i>Today</span>
+    <span><i class="lg-actual"></i>${L('pdf.tracked', 'Tracked')}</span>
+    <span><i class="lg-plan"></i>${L('pdf.plan', 'Plan')}</span>
+    <span><i class="lg-budget"></i>${L('pdf.budget', 'Budget')}</span>
+    <span><i class="lg-today"></i>${L('pdf.today', 'Today')}</span>
   </div>`;

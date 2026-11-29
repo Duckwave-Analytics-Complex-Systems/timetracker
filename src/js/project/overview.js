@@ -45,7 +45,7 @@ export function renderOverview(host, { live, m }) {
       </section>
       <section class="panel">
         <div class="panel-head"><h2>Cumulative hours</h2></div>
-        ${burnupLegendHtml}
+        ${burnupLegendHtml()}
         ${burnupSvg(burnupSeries(live.daily, m, live.phases))}
       </section>
     </div>`;
