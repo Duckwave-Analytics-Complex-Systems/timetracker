@@ -9,6 +9,21 @@
 </head>
 <body>
   <div id="app">
+    <!-- Splash: covers the window until the first data load (js/widget/main.js) -->
+    <div id="splash" class="splash" aria-hidden="true">
+      <svg class="splash-logo" viewBox="52 40 152 176" width="76" height="88">
+        <defs>
+          <linearGradient id="splashA" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#6d28d9"/></linearGradient>
+          <linearGradient id="splashB" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#f0abfc"/><stop offset="1" stop-color="#d946ef"/></linearGradient>
+        </defs>
+        <path d="M74 60 H182 L128 116 Z" fill="url(#splashA)" stroke="url(#splashA)" stroke-width="14" stroke-linejoin="round"/>
+        <circle class="splash-dot" cx="128" cy="134" r="4.6" fill="#f0abfc"/>
+        <circle class="splash-dot" cx="128" cy="146" r="3.6" fill="#e879f9" opacity=".9"/>
+        <circle class="splash-dot" cx="128" cy="156" r="2.6" fill="#d946ef" opacity=".75"/>
+        <path d="M74 198 H182 L128 168 Z" fill="url(#splashB)" stroke="url(#splashB)" stroke-width="14" stroke-linejoin="round"/>
+      </svg>
+      <span class="splash-name">TimeTrack</span>
+    </div>
     <!-- Custom titlebar: drag anywhere except the controls (js/core/titlebar.js) -->
     <header id="titlebar">
       <div class="titlebar-left">

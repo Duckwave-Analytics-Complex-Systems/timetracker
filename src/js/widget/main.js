@@ -120,7 +120,18 @@ useSharedTheme();
 initSettings();
 initCloud();
 initUpdates();
+const SPLASH_MIN_MS = 700; // long enough to read, not so long it slows a warm start
+const bootStarted = Date.now();
+/** Fades out the splash once the first data has drawn (or failed: the app still opens). */
+function hideSplash() {
+  const splash = $('splash');
+  setTimeout(() => {
+    splash.classList.add('done');
+    setTimeout(() => splash.remove(), 300);
+  }, Math.max(0, SPLASH_MIN_MS - (Date.now() - bootStarted)));
+}
 refresh()
   .then(showRecoveredRuns)
-  .catch((err) => console.error('boot failed', err));
+  .catch((err) => console.error('boot failed', err))
+  .finally(hideSplash);
 setInterval(tick, TICK_MS);
