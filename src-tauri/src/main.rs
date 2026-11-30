@@ -91,6 +91,8 @@ fn main() {
             commands::get_session_spans,
             commands::export_csv,
             commands::open_project_window,
+            commands::get_plan,
+            commands::choose_active_projects,
             commands::cloud_status,
             commands::cloud_sign_in,
             commands::cloud_sign_out,

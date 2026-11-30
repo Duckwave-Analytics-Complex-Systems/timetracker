@@ -397,3 +397,69 @@ button:focus-visible, input:focus-visible, select:focus-visible, [role="button"]
   outline: 2px solid var(--accent-running);
   outline-offset: 2px;
 }
+
+/* ---------------- Premium (js/core/premium-ui.js) ---------------- */
+.pro-badge {
+  display: inline-block; margin-left: 4px; padding: 0 4px;
+  border-radius: 4px; font-size: 8.5px; font-weight: 700; letter-spacing: .04em; line-height: 13px;
+  color: #1a1206; background: var(--accent-earnings); vertical-align: 1px;
+}
+.premium-dialog { width: 310px; max-height: calc(100vh - 32px); overflow-y: auto; }
+.premium-hero { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.premium-hero h2 { margin: 0; }
+.premium-mark { color: var(--accent-earnings); font-size: 18px; }
+.premium-why { margin: 0 0 8px; font-size: 12.5px; color: var(--accent-earnings); }
+.plan-status { margin: 0 0 12px; font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+.plan-on { color: var(--accent-running); }
+.plan-table { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-bottom: 12px; }
+.plan-table th { font-weight: 600; color: var(--text-muted); text-align: center; padding: 0 4px 6px; }
+.plan-table td { padding: 5px 4px; border-top: 1px solid var(--border-hair); text-align: center; color: var(--text-muted); }
+.plan-table td:first-child { text-align: left; color: var(--text-primary); }
+.premium-offer {
+  position: relative; margin: 4px 0 12px; padding: 18px 14px 12px;
+  border: 1.5px solid var(--accent-earnings); border-radius: var(--radius-card);
+  background: linear-gradient(160deg, rgba(232,179,77,0.13), rgba(232,179,77,0.03));
+  box-shadow: 0 0 22px rgba(232,179,77,0.16);
+  font-size: 12px; line-height: 1.45;
+}
+.premium-offer.compact { padding-top: 16px; }
+.premium-offer p { margin: 0 0 6px; }
+.premium-offer .field-hint { margin: 4px 0 0; }
+.premium-ribbon {
+  position: absolute; top: -9px; left: 12px; padding: 1px 8px; border-radius: 6px;
+  background: var(--accent-earnings); color: #1a1206; font-size: 9.5px; font-weight: 700; letter-spacing: .05em;
+}
+.offer-title { font-family: var(--font-display); font-size: 14.5px; font-weight: 600; margin-bottom: 8px; }
+.offer-perks { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 4px; color: var(--text-primary); }
+.offer-where { color: var(--accent-earnings); font-weight: 600; }
+
+.choose-hero { text-align: center; margin-bottom: 14px; }
+.choose-hero h2 { margin: 8px 0 6px; font-size: 17px; }
+.choose-hero p { margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+.choose-icon {
+  width: 54px; height: 54px; margin: 0 auto; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 26px;
+  background: rgba(232,179,77,0.14); border: 1px solid rgba(232,179,77,0.4);
+}
+.or-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; font-size: 11px; color: var(--text-faint); }
+.or-row span { flex: 1; height: 1px; background: var(--border-hair); }
+.pick-head { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+.pick-head span { color: var(--text-muted); font-family: var(--font-mono); }
+.pick-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.pick-row {
+  display: flex; align-items: center; gap: 8px; padding: 7px 9px; cursor: pointer;
+  border: 1px solid var(--border-hair); border-radius: var(--radius-sm); font-size: 12.5px;
+}
+.pick-row.on { border-color: var(--accent-running); background: rgba(94,230,196,0.07); }
+.pick-row.full { opacity: .55; cursor: default; }
+.pick-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick-meta { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.pick-warn { margin: 0 0 10px; font-size: 11.5px; color: var(--accent-danger); }
+
+.locked-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center;
+  padding: 14px 12px; border: 1px dashed rgba(232,179,77,0.45); border-radius: var(--radius-card);
+  background: rgba(232,179,77,0.05);
+}
+.locked-title { font-size: 12.5px; font-weight: 600; }
+.locked-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; margin-bottom: 4px; }

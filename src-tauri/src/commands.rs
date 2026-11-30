@@ -6,7 +6,7 @@
 
 use crate::db::{self, ClosedSession, DailyRow, DayTotal, Db, Feature, FeatureInput, MemberHours, Org, OrgEntry, OrgMember, SharedSession, Phase, PhaseInput, PlanInput, Project, RecoveredRun, Session, SessionSpan};
 use crate::events::{notify, Change};
-use crate::sync::{self as cloud, SyncStatus};
+use crate::sync::{self as cloud, PlanState, SyncStatus};
 use crate::updates::{self, UpdateInfo};
 use crate::{now_ms, watchdog};
 use serde::Serialize;
@@ -307,6 +307,20 @@ pub fn export_csv(db: State<Db>) -> CmdResult<String> {
 //
 // Network calls block, so these run on a worker thread (`async` + spawn_blocking)
 // instead of the main thread.
+
+/// What js/core/plan.js needs: the account's plan from the last sync, and the
+/// projects chosen to keep the timer on the free plan.
+#[tauri::command]
+pub fn get_plan(app: AppHandle) -> PlanState {
+    cloud::plan_state(&app)
+}
+
+#[tauri::command]
+pub fn choose_active_projects(app: AppHandle, ids: Vec<String>) -> CmdResult<PlanState> {
+    let state = cloud::choose_active_projects(&app, ids)?;
+    notify(&app, Change::Projects);
+    Ok(state)
+}
 
 #[tauri::command]
 pub fn cloud_status(app: AppHandle) -> SyncStatus {

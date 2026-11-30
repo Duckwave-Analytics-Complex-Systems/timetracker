@@ -79,6 +79,24 @@ fn a_session_is_booked_once_when_it_closes() {
 }
 
 #[test]
+fn last_used_is_when_your_last_session_ended() {
+    let db = fresh("last_used");
+    db.create_project("a", "A", 0.0, 1, 0).unwrap();
+    assert_eq!(project(&db, "a").last_used_at, None);
+    db.start_project("a", T0).unwrap();
+    db.stop_timer(T0 + 60_000).unwrap();
+    assert_eq!(project(&db, "a").last_used_at, Some(T0 + 60_000));
+    // A teammate's session doesn't count as yours.
+    db.conn()
+        .execute(
+            "INSERT INTO time_entries (id, project_id, start_ts, end_ts, seconds, user_id) VALUES ('x', 'a', ?1, ?2, 60, 'someone')",
+            params![T0 + H * 1000, T0 + H * 1000 + 60_000],
+        )
+        .unwrap();
+    assert_eq!(project(&db, "a").last_used_at, Some(T0 + 60_000));
+}
+
+#[test]
 fn starting_a_project_pauses_the_other() {
     let db = fresh("single");
     db.create_project("a", "A", 0.0, 1, 0).unwrap();

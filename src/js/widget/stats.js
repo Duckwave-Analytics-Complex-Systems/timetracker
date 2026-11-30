@@ -5,6 +5,8 @@ import { addMoney, fmtTotal, moneyOf, newTotal } from '../core/money.js';
 import { HEATMAP_RANGES, HEAT_OPACITY, LEVELS, histogramTop, hourHeatmap, hourLabel, level, withOpenSession } from '../core/heatmap.js';
 import { bill, liveAdditions } from '../core/model.js';
 import { inWorkspace } from '../core/orgs.js';
+import { can } from '../core/plan.js';
+import { lockedHtml, onLockClick, openPremium, proBadge } from '../core/premium-ui.js';
 import { colorVar, slotOf } from './colors.js';
 import { state } from './store.js';
 
@@ -15,9 +17,11 @@ const GAP = 2; // px of surface between stacked segments
 const RANGES = {
   '1d': { n: 1, span: 1, label: 'today', title: 'Hours today' },
   '7d': { n: 7, span: 1, label: 'last 7 days', title: 'Hours per day' },
-  '30d': { n: 30, span: 1, label: 'last 30 days', title: 'Hours per day' },
-  '12w': { n: 12, span: 7, label: 'last 12 weeks', title: 'Hours per week' },
+  '30d': { n: 30, span: 1, label: 'last 30 days', title: 'Hours per day', feature: 'stats.longRanges' },
+  '12w': { n: 12, span: 7, label: 'last 12 weeks', title: 'Hours per week', feature: 'stats.longRanges' },
 };
+/** A range the plan has, else the longest free one (the one picked is kept for when it's unlocked). */
+const rangeShown = () => (can(state.plan, RANGES[statsRange].feature) ? statsRange : '7d');
 
 const $ = (id) => document.getElementById(id);
 const chartHost = $('chartHost');
@@ -282,6 +286,13 @@ const heatCell = (lv, attrs = '') => `<i${lv ? ` style="background:var(--accent-
 
 /** Active hours: when in the day time was tracked (js/core/heatmap.js). */
 function renderHeatmap(keep) {
+  const locked = !can(state.plan, 'stats.heatmap');
+  heatSeg.classList.toggle('hidden', locked);
+  if (locked) {
+    $('heatPeak').textContent = '';
+    $('heatHost').innerHTML = lockedHtml('stats.heatmap');
+    return;
+  }
   const now = Date.now();
   const running = state.projects.find((p) => p.is_running && p.run_started_at);
   const hm = hourHeatmap(withOpenSession(state.spans, state.projects, now), heatRange, { now, keep });
@@ -325,7 +336,8 @@ function renderHeatmap(keep) {
 }
 
 export function renderStats() {
-  const cfg = RANGES[statsRange];
+  const shown = rangeShown();
+  const cfg = RANGES[shown];
   const map = dayMap(scopeFilter());
   const buckets = buildBuckets(map, cfg);
   currentBuckets = buckets;
@@ -334,7 +346,12 @@ export function renderStats() {
   const st = computeStats(map, cfg);
 
   scopeSeg.querySelectorAll('button').forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.scope === statsScope)));
-  rangeSeg.querySelectorAll('button').forEach((btn) => btn.setAttribute('aria-pressed', String(btn.dataset.range === statsRange)));
+  rangeSeg.querySelectorAll('button').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.range === shown));
+    const locked = !can(state.plan, RANGES[btn.dataset.range].feature);
+    if (!btn.dataset.text) btn.dataset.text = btn.textContent;
+    btn.innerHTML = escapeHtml(btn.dataset.text) + (locked ? proBadge() : '');
+  });
 
   $('tileTotal').textContent = fmtHM(st.total);
   $('tileTotalSub').textContent = cfg.label;
@@ -440,11 +457,15 @@ heatSeg.addEventListener('click', (e) => {
 rangeSeg.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-range]');
   if (!btn) return;
+  const feature = RANGES[btn.dataset.range].feature;
+  if (!can(state.plan, feature)) return openPremium(state.plan, feature);
   statsRange = btn.dataset.range;
   try { localStorage.setItem(RANGE_STORAGE_KEY, statsRange); } catch { /* ignore */ }
   selectedKey = null;
   renderStats();
 });
+
+onLockClick($('heatHost'), () => state.plan);
 
 scopeSeg.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-scope]');

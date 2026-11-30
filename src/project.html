@@ -149,7 +149,9 @@
 
       <!-- ============ Report (js/project/report.js) ============ -->
       <section id="tabReport" class="pane hidden" role="tabpanel">
-        <div class="report-layout">
+        <!-- Shown in place of the report on the free plan (js/core/premium-ui.js) -->
+        <div id="reportLocked" class="report-locked hidden"></div>
+        <div class="report-layout" id="reportLayout">
           <aside class="panel report-options">
             <h2>Progress report</h2>
             <label class="field"><span>Prepared by</span><input id="reportAuthor" maxlength="80" placeholder="Your name or company" /></label>

@@ -52,6 +52,11 @@
 
     <!-- Settings tab: pin-to-top, export, theme colors -->
     <div id="settingsPanel" class="settings-panel hidden">
+      <!-- The plan: trial, free or Premium (js/core/premium-ui.js) -->
+      <button id="planBtn" class="settings-action">
+        <span class="plan-mark" aria-hidden="true">✦</span>
+        <span class="cloud-label">TimeTrack Premium<span id="planState" class="cloud-state">Trial</span></span>
+      </button>
       <div class="settings-row">
         <span>Keep on top</span>
         <label class="switch">

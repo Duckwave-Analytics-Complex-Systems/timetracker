@@ -557,6 +557,11 @@ begin
   select * into t from public.timers where user_id = uid for update;
 
   if p_op = 'start' then
+    -- A paused project (free plan, see "plan") doesn't start: the row stays as
+    -- it was, and the device reconciles against it.
+    if public.project_paused(p_project_id) then
+      return t;
+    end if;
     if t.started_at is null or p_started_at > t.started_at then
       update public.timers
          set project_id = p_project_id, phase_id = p_phase_id, started_at = p_started_at,
@@ -1133,6 +1138,9 @@ begin
   if not exists (select 1 from public.project_members where project_id = ss.project_id and user_id = uid) then
     raise exception 'Only the project''s members can be in its sessions.';
   end if;
+  if public.project_paused(ss.project_id) then
+    raise exception 'This project is paused on the free plan.';
+  end if;
   perform public.start_timer_for(uid, ss.project_id, start_at, coalesce(p_device_id, 'shared:' || ss.id));
   update public.shared_session_people
      set status = 'joined', joined_at = start_at, updated_at = clock_timestamp()
@@ -1509,14 +1517,129 @@ alter table public.entitlements add column if not exists transaction_id text;
 alter table public.entitlements drop column if exists premium_until;
 alter table public.entitlements enable row level security;
 
+-- Which of your projects keep the timer while you're on the free plan and have
+-- more of your own than it allows (FREE_PROJECTS in the apps' plan.js). One
+-- row per person, shared by all their devices. Reached only through my_plan()
+-- and choose_active_projects(): no grants and no policies on purpose.
+create table if not exists public.plan_choices (
+  user_id          uuid primary key references auth.users on delete cascade,
+  project_ids      text[] not null default '{}',
+  updated_at       timestamptz not null default clock_timestamp()
+);
+alter table public.plan_choices enable row level security;
+
+-- When your plan last went back to free (unix ms): the trial's end, or a
+-- refund after it. Null while the trial runs or Premium is owned. Keep the
+-- 30 days in step with TRIAL_DAYS in the apps.
+create or replace function public.plan_free_since() returns bigint
+language sql stable security definer set search_path = '' as $$
+  select case
+    when e.user_id is not null and e.revoked_at is null then null
+    when u.created_at + interval '30 days' > clock_timestamp() then null
+    else (extract(epoch from greatest(u.created_at + interval '30 days', coalesce(e.revoked_at, '-infinity'))) * 1000)::bigint
+  end
+  from auth.users u
+  left join public.entitlements e on e.user_id = u.id
+  where u.id = (select auth.uid());
+$$;
+
+-- Your choice, if you made it on the current stretch of the free plan (or
+-- while unlocked, which the apps ignore). One from before Premium, refunded
+-- since, no longer counts: you choose again.
+create or replace function public.plan_choice() returns text[]
+language sql stable security definer set search_path = '' as $$
+  select c.project_ids
+  from public.plan_choices c
+  where c.user_id = (select auth.uid())
+    and (public.plan_free_since() is null
+         or (extract(epoch from c.updated_at) * 1000)::bigint >= public.plan_free_since());
+$$;
+
+-- Your projects that keep the timer on the free plan, worked out the way the
+-- apps do it (plan.js slotsOf): your own active projects, all of them if they
+-- fit; else the ones you chose, or until you choose, the running one and then
+-- the last used.
+create or replace function public.plan_active_projects() returns text[]
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  chosen text[] := public.plan_choice();
+  owned int;
+begin
+  select count(*) into owned from public.projects
+   where user_id = uid and not deleted and not coalesce(archived, false);
+  return array(
+    select p.id
+    from public.projects p
+    left join public.timers t on t.user_id = uid and t.running and t.project_id = p.id
+    where p.user_id = uid and not p.deleted and not coalesce(p.archived, false)
+      and (owned <= 3 or chosen is null or p.id = any(chosen))
+    order by (t.user_id is not null) desc,
+             (select max(e.end_ts) from public.time_entries e
+               where e.project_id = p.id and e.user_id = uid and not e.deleted) desc nulls last,
+             p.created_at desc nulls last
+    limit 3);
+end $$;
+
+-- Whether the timer is kept from starting on this project of yours: you're on
+-- the free plan and it isn't one of the projects that keep the timer. Never
+-- true for someone else's project, or a filed one.
+create or replace function public.project_paused(p_project_id text) returns boolean
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if public.plan_free_since() is null then
+    return false;
+  end if;
+  if not exists (select 1 from public.projects
+                 where id = p_project_id and user_id = auth.uid() and not deleted and not coalesce(archived, false)) then
+    return false;
+  end if;
+  return not (p_project_id = any(public.plan_active_projects()));
+end $$;
+
+-- Picks which of your projects keep the timer (at most 3 of your own; others
+-- are left out). Once a choice stands, a new one must keep every project of
+-- it that's still active: a paused project only moves into a slot freed by
+-- filing one, so swapping can't stand in for more projects. While the trial
+-- runs or with Premium anything goes (the apps ignore the choice then).
+-- Returns what was kept.
+create or replace function public.choose_active_projects(p_project_ids text[]) returns text[]
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := auth.uid();
+  kept text[];
+  previous text[] := public.plan_choice();
+begin
+  if uid is null then
+    raise exception 'not signed in';
+  end if;
+  kept := array(
+    select p.id from public.projects p
+    where p.user_id = uid and not p.deleted and not coalesce(p.archived, false)
+      and p.id = any(coalesce(p_project_ids, '{}'))
+    order by array_position(p_project_ids, p.id)
+    limit 3);
+  if public.plan_free_since() is not null and previous is not null and exists (
+      select 1 from public.projects p
+      where p.user_id = uid and not p.deleted and not coalesce(p.archived, false)
+        and p.id = any(previous) and not (p.id = any(kept))) then
+    raise exception 'A paused project can only take a free slot. File a project first.';
+  end if;
+  insert into public.plan_choices (user_id, project_ids, updated_at) values (uid, kept, clock_timestamp())
+  on conflict (user_id) do update set project_ids = excluded.project_ids, updated_at = excluded.updated_at;
+  return kept;
+end $$;
+
 -- Yours: when the free trial ends (30 days after the account was made, unix
--- ms like the apps' other times) and whether you own Premium.
+-- ms like the apps' other times), whether you own Premium, and which projects
+-- you chose to keep the timer on (null = no choice yet).
 drop function if exists public.my_plan();
 create function public.my_plan()
-returns table (trial_ends_at bigint, premium boolean)
+returns table (trial_ends_at bigint, premium boolean, active_projects text[])
 language sql stable security definer set search_path = '' as $$
   select (extract(epoch from u.created_at + interval '30 days') * 1000)::bigint,
-         e.user_id is not null and e.revoked_at is null
+         e.user_id is not null and e.revoked_at is null,
+         public.plan_choice()
   from auth.users u
   left join public.entitlements e on e.user_id = u.id
   where u.id = (select auth.uid());
@@ -1534,7 +1657,7 @@ begin
     'remove_org_member(text, uuid)', 'set_org_role(text, uuid, text)', 'update_org(text, jsonb)',
     'reset_org_join_code(text)', 'delete_org(text)', 'org_presence(text)',
     'share_session(text, uuid[])', 'join_session(text, bigint, text)', 'decline_session(text)', 'my_shared_sessions()',
-    'my_plan()'
+    'my_plan()', 'choose_active_projects(text[])', 'project_paused(text)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
@@ -1544,7 +1667,8 @@ begin
   foreach f in array array[
     'transfer_project(text, uuid)', 'new_org_code()', 'clean_org_name(text)', 'guard_project()',
     'book_session_part(text, uuid, bigint, bigint)', 'start_timer_for(uuid, text, bigint, text)',
-    'timer_moved()', 'notify_session_person()', 'unassign_deleted_category()'
+    'timer_moved()', 'notify_session_person()', 'unassign_deleted_category()',
+    'plan_free_since()', 'plan_choice()', 'plan_active_projects()'
   ] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;

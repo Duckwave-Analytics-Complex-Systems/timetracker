@@ -9,6 +9,8 @@ import { api } from '../core/api.js';
 import { escapeHtml, fmtDate, fmtHM, fmtHours, moneyIn } from '../core/format.js';
 import { orgReportCsv, orgSummary, periodRange } from '../core/org-metrics.js';
 import { PERSONAL, isOrgAdmin } from '../core/orgs.js';
+import { can } from '../core/plan.js';
+import { lockedHtml, onLockClick } from '../core/premium-ui.js';
 import { saveDialog, writeTextFile } from '../core/tauri.js';
 import { state } from './store.js';
 
@@ -40,6 +42,11 @@ export async function renderOrgStats() {
   const org = state.orgs.find((o) => o.id === state.workspace);
   host.classList.toggle('hidden', !org || state.workspace === PERSONAL);
   if (!org) return;
+  if (!can(state.plan, 'orgStats')) {
+    drawing++; // a draw already on its way mustn't land over the lock
+    host.innerHTML = lockedHtml('orgStats');
+    return;
+  }
   const request = ++drawing;
   if (presence.orgId !== org.id || Date.now() - presence.at > PRESENCE_EVERY_MS) await loadPresence(org.id);
 
@@ -131,3 +138,5 @@ host.addEventListener('click', async (e) => {
     }
   }
 });
+
+onLockClick(host, () => state.plan);

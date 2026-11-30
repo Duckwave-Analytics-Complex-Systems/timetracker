@@ -6,6 +6,7 @@ import { addDays, dayKey, startOfToday } from '../core/format.js';
 import { HEATMAP_FETCH_DAYS } from '../core/heatmap.js';
 import { setOrgCurrencies } from '../core/money.js';
 import { PERSONAL, validWorkspace } from '../core/orgs.js';
+import { computePlan } from '../core/plan.js';
 
 const WORKSPACE_STORAGE_KEY = 'timetrack:workspace';
 
@@ -19,6 +20,7 @@ export const state = {
   orgs: [], // your organizations, by name (api.orgs)
   sessions: [], // shared sessions you started, are in, or are asked to (api.sharedSessions)
   me: null, // your user id once signed in
+  plan: computePlan(null, []), // what your plan lets you do (core/plan.js)
   // Which projects the list shows: PERSONAL or an organization's id. Kept on
   // this computer; one you're no longer in reads as PERSONAL.
   workspace: localStorage.getItem(WORKSPACE_STORAGE_KEY) || PERSONAL,
@@ -42,18 +44,20 @@ export function onRefresh(fn) {
 export async function refresh() {
   const request = ++latestRequest;
   const today = new Date();
-  const [projects, archived, dailyRows, spans, orgs, shared] = await Promise.all([
+  const [projects, archived, dailyRows, spans, orgs, shared, planState] = await Promise.all([
     api.projects(),
     api.archivedProjects(),
     api.daily(dayKey(addDays(today, -(DAILY_FETCH_DAYS - 1))), dayKey(today)),
     api.sessionSpans(addDays(startOfToday(), -(HEATMAP_FETCH_DAYS - 1)).getTime(), Date.now()),
     api.orgs(),
     api.sharedSessions().catch(() => ({ me: null, sessions: [] })),
+    api.plan().catch(() => null),
   ]);
   if (request !== latestRequest) return; // a newer refresh already landed
   const workspace = validWorkspace(localStorage.getItem(WORKSPACE_STORAGE_KEY) || PERSONAL, orgs);
   setOrgCurrencies(orgs); // before anything draws money
-  Object.assign(state, { projects, archived, dailyRows, spans, orgs, workspace, sessions: shared.sessions, me: shared.me });
+  const plan = computePlan(planState, projects);
+  Object.assign(state, { projects, archived, dailyRows, spans, orgs, workspace, sessions: shared.sessions, me: shared.me, plan });
   listeners.forEach((fn) => fn());
 }
 

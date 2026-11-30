@@ -53,6 +53,12 @@ export const api = {
   sessionSpans: (fromMs, toMs) => invoke('get_session_spans', { fromMs, toMs }),
   exportCsv: () => invoke('export_csv'),
 
+  // ---- plan (js/core/plan.js, src-tauri/src/sync.rs "plan")
+  /** { server: { trial_ends_at, premium, active_projects } | null, choice: { ids, pending } | null } */
+  plan: () => invoke('get_plan'),
+  /** The projects that keep the timer on the free plan; goes to the server on the next sync. */
+  chooseActiveProjects: (ids) => invoke('choose_active_projects', { ids }),
+
   // ---- cloud sync (src-tauri/src/sync.rs). These four return
   // { email, signed_in, last_sync_at, last_error, profile, refused_changes }.
   cloudStatus: () => invoke('cloud_status'),

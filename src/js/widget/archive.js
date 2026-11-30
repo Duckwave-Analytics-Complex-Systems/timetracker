@@ -6,6 +6,8 @@ import { api } from '../core/api.js';
 import { escapeHtml, fmtDate, fmtHM, money, moneyIn } from '../core/format.js';
 import { addMoney, fmtTotal, moneyOf, newTotal, singleCurrency } from '../core/money.js';
 import { earned, effectiveRate } from '../core/model.js';
+import { canAddProject } from '../core/plan.js';
+import { openPremium } from '../core/premium-ui.js';
 import { openEndDialog } from './end-project.js';
 import { logoMarkup, openMenu } from './projects.js';
 import { act, state } from './store.js';
@@ -92,7 +94,11 @@ listEl.addEventListener('click', (e) => {
       (action) => {
         if (action === 'open') api.openProjectWindow(p.id);
         if (action === 'payment') openEndDialog(p, 'payment');
-        if (action === 'restore') act(() => api.restoreProject(p.id));
+        if (action === 'restore') {
+          // Back in the list it takes a slot again.
+          if (p.is_owner && !p.managed_only && !canAddProject(state.plan, state.projects)) openPremium(state.plan, 'projects');
+          else act(() => api.restoreProject(p.id));
+        }
         if (action === 'delete' && confirm(`Delete "${p.name}"? This removes its tracked time and schedule permanently.`)) {
           act(() => api.deleteProject(p.id));
         }

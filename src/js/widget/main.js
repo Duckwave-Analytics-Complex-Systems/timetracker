@@ -19,6 +19,7 @@ import { initSettings } from './settings.js';
 import { chartHover, renderStats, renderToday, resetChartHover, resetSelection } from './stats.js';
 import { onRefresh, refresh, state } from './store.js';
 import { initUpdates } from './updates.js';
+import { openChooseProjects, openPremium } from '../core/premium-ui.js';
 
 const TICK_MS = 1000;
 const WAKE_GAP_MS = 5000; // our own tick was late by this much: we were probably asleep
@@ -37,10 +38,33 @@ function renderAll() {
   if (currentView === 'archive') renderArchive();
 }
 
+// ---------------------------------------------------------------- plan
+
+function renderPlan() {
+  const { tier, trialDaysLeft } = state.plan;
+  const el = $('planState');
+  el.textContent = tier === 'premium' ? 'Premium' : tier === 'trial' ? `Trial · ${trialDaysLeft}d` : 'Free';
+  el.className = `cloud-state${tier === 'free' ? '' : ' on'}`;
+}
+$('planBtn').addEventListener('click', () => {
+  $('settingsPanel').classList.add('hidden');
+  openPremium(state.plan);
+});
+
+// The trial just ended with more projects than the free plan keeps: ask once per run.
+let choiceAsked = false;
+function askForChoice() {
+  if (choiceAsked || !state.plan.needsChoice || document.querySelector('dialog[open]')) return;
+  choiceAsked = true;
+  openChooseProjects(state.plan, state.projects, refresh);
+}
+
 onRefresh(() => {
   ensureColorSlots(state.projects);
   renderAll();
+  renderPlan();
   checkInvites();
+  askForChoice();
 });
 
 // ---------------------------------------------------------------- tabs

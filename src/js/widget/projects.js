@@ -5,13 +5,15 @@ import { escapeHtml, fmtHMS } from '../core/format.js';
 import { moneyOf } from '../core/money.js';
 import { bill, billedPeople, liveSeconds } from '../core/model.js';
 import { PERSONAL, inWorkspace } from '../core/orgs.js';
+import { canAddProject, isPaused } from '../core/plan.js';
+import { explainPaused, openPremium } from '../core/premium-ui.js';
 import { isSharedRun } from '../core/sessions.js';
 import { toggleTimer } from '../core/session-notes.js';
 import { openEndDialog } from './end-project.js';
 import { applyWorkspaceChange, chosenOrg, fillProjectWorkspace, startingRate, workspaceName } from './orgs.js';
 import { resizeImageToDataUrl } from './image.js';
 import { openSessionPicker, sessionAction, sessionLine } from './sessions.js';
-import { state, act } from './store.js';
+import { state, act, refresh } from './store.js';
 
 const SORT_STORAGE_KEY = 'timetrack:sort';
 const RING_RADIUS = 28;
@@ -54,6 +56,9 @@ export function logoMarkup(p, cls = 'card-logo') {
     : `<div class="${cls} logo-placeholder">${escapeHtml((p.name[0] || '?').toUpperCase())}</div>`;
 }
 
+/** A project of yours the free plan keeps the timer off (core/plan.js). A running one can still stop. */
+const lockedOut = (p) => !p.is_running && isPaused(state.plan, p);
+
 function cardHtml(p, seconds) {
   const dashOffset = RING_CIRC * (1 - (seconds % RING_SWEEP_SECONDS) / RING_SWEEP_SECONDS);
   const phase = p.active_phase_name
@@ -63,13 +68,14 @@ function cardHtml(p, seconds) {
     ? `<div class="card-phase"><i style="background:var(--cat-${(p.active_feature_color ?? 0) + 1})"></i>${escapeHtml(p.active_feature_name)}</div>`
     : '';
   return `
-    <div class="ring-wrap" role="button" tabindex="0" aria-label="${p.is_running ? 'Pause' : 'Start'} ${escapeHtml(p.name)}">
+    <div class="ring-wrap" role="button" tabindex="0" aria-label="${p.is_running ? 'Pause' : lockedOut(p) ? 'Locked:' : 'Start'} ${escapeHtml(p.name)}">
       <svg viewBox="0 0 64 64">
         <circle class="ring-track" cx="32" cy="32" r="${RING_RADIUS}"></circle>
         <circle class="ring-progress" cx="32" cy="32" r="${RING_RADIUS}"
                 stroke-dasharray="${RING_CIRC}" stroke-dashoffset="${dashOffset}"></circle>
       </svg>
       <div class="ring-time">${fmtHMS(seconds)}</div>
+      ${lockedOut(p) ? '<div class="ring-lock" aria-hidden="true">🔒</div>' : ''}
     </div>
     <div class="card-meta" role="button" tabindex="0" title="Open project">
       ${logoMarkup(p)}
@@ -80,7 +86,7 @@ function cardHtml(p, seconds) {
         ${p.is_running && sessionLine(p.id) ? `<div class="card-with">${escapeHtml(sessionLine(p.id))}</div>` : ''}
         <div class="card-sub">
           <span class="status-dot"></span>
-          <span>${p.is_running ? (isSharedRun(p) ? 'Shared session' : p.run_device ? 'Running on phone' : 'Running') : 'Paused'}</span>
+          <span>${p.is_running ? (isSharedRun(p) ? 'Shared session' : p.run_device ? 'Running on phone' : 'Running') : lockedOut(p) ? 'Locked on the free plan' : 'Paused'}</span>
           ${p.hourly_rate ? `<span>·</span><span class="earnings">${moneyOf(p, bill(p, seconds))}</span>` : ''}
           ${billedPeople(p) > 1 ? `<span>·</span><span class="people-badge">×${billedPeople(p)}</span>` : ''}
           ${p.shared ? '<span>·</span><span class="people-badge">Shared</span>' : ''}
@@ -106,15 +112,16 @@ export function renderProjects() {
 
   for (const { p, seconds } of sortedProjects()) {
     const card = document.createElement('article');
-    card.className = `project-card${p.is_running ? ' running' : ''}`;
+    card.className = `project-card${p.is_running ? ' running' : ''}${lockedOut(p) ? ' locked' : ''}`;
     card.innerHTML = cardHtml(p, seconds);
 
     const onKey = (fn) => (e) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); }
     };
     const ring = card.querySelector('.ring-wrap');
-    ring.addEventListener('click', () => toggleTimer(p, act));
-    ring.addEventListener('keydown', onKey(() => toggleTimer(p, act)));
+    const press = () => (lockedOut(p) ? explainPaused(state.plan, p, refresh) : toggleTimer(p, act));
+    ring.addEventListener('click', press);
+    ring.addEventListener('keydown', onKey(press));
     const meta = card.querySelector('.card-meta');
     meta.addEventListener('click', () => api.openProjectWindow(p.id));
     meta.addEventListener('keydown', onKey(() => api.openProjectWindow(p.id)));
@@ -231,7 +238,13 @@ $('projectOrg').addEventListener('change', () => {
   if (!editingId && String(rateInput.value) === String(rateShown)) rateInput.value = startingRate() || '';
 });
 
-$('addProjectBtn').addEventListener('click', () => openProjectDialog());
+/** Opens the new-project dialog, or Premium when the free plan has no room for one more. */
+function addProject() {
+  if (!canAddProject(state.plan, state.projects)) return openPremium(state.plan, 'projects');
+  openProjectDialog();
+}
+
+$('addProjectBtn').addEventListener('click', addProject);
 $('dialogCancel').addEventListener('click', () => dialogEl.close());
 $('projectForm').addEventListener('submit', async (e) => {
   e.preventDefault();

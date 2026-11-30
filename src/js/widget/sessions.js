@@ -6,6 +6,8 @@
 // src/app/session-invite.js); the rules both follow are in core/sessions.js.
 import { api } from '../core/api.js';
 import { escapeHtml } from '../core/format.js';
+import { isPaused } from '../core/plan.js';
+import { explainPaused } from '../core/premium-ui.js';
 import { addableToSession, companions, namesText, pendingInvites, sessionOf } from '../core/sessions.js';
 import { appWindow } from '../core/tauri.js';
 import { act, refresh, state } from './store.js';
@@ -38,6 +40,7 @@ function showError(id, text) {
 // ---------------------------------------------------------------- picking people
 
 export async function openSessionPicker(p) {
+  if (!p.is_running && isPaused(state.plan, p)) return explainPaused(state.plan, p, refresh);
   picking = p;
   showError('sessionError', '');
   $('sessionTitle').textContent = p.is_running ? `Share ${p.name}` : `Start ${p.name} with…`;
@@ -118,6 +121,7 @@ $('inviteForm').addEventListener('submit', (e) => {
   const id = asking.id;
   answer(async () => {
     const at = Date.now();
+    if (isPaused(state.plan, { id: asking.project_id })) throw new Error('This project is locked on the free plan: your time can only run on your active projects.');
     if (state.projects.some((p) => p.is_running)) await api.pause(); // books what you were tracking
     await api.joinSession(id, at);
     await act(() => Promise.resolve());

@@ -17,6 +17,8 @@ import { openFeatureDialog } from './feature-dialog.js';
 import { isDragging, renderGantt, scrollToToday, ZOOMS } from './gantt.js';
 import { computeMetrics, HEALTH, isMilestone, sessionRows, withLiveTime } from './metrics.js';
 import { addableMembers, canManageMembers } from '../core/orgs.js';
+import { can, canAddProject, isPaused, loadPlan } from '../core/plan.js';
+import { explainPaused, lockedHtml, onLockClick, openPremium, proBadge } from '../core/premium-ui.js';
 import { renderOverview } from './overview.js';
 import { openPhaseDialog } from './phase-dialog.js';
 import { reportDocument, reportFileName, reportHtml } from './report.js';
@@ -34,6 +36,8 @@ let detail = null; // { project, phases, features, sessions, daily, members } fr
 let cloud = null; // cloud sync status, for the Team tab
 let orgs = []; // your organizations, for the project's (header, Team tab)
 let orgPeople = []; // the people of the project's organization, to add from
+let projects = []; // your active projects, for the plan
+let plan = null; // what your plan lets you do (core/plan.js)
 let tab = 'overview';
 let zoom = ZOOMS[localStorage.getItem(ZOOM_KEY)] ? localStorage.getItem(ZOOM_KEY) : 'week';
 let appVersion = '';
@@ -42,7 +46,10 @@ let appVersion = '';
 
 async function load() {
   try {
-    [detail, cloud, orgs] = await Promise.all([api.projectDetail(PROJECT_ID), api.cloudStatus(), api.orgs().catch(() => [])]);
+    [detail, cloud, orgs, projects] = await Promise.all([
+      api.projectDetail(PROJECT_ID), api.cloudStatus(), api.orgs().catch(() => []), api.projects().catch(() => []),
+    ]);
+    plan = await loadPlan(projects);
     setOrgCurrencies(orgs); // before anything draws money
     const orgId = detail.project.org_id;
     orgPeople = orgId && orgs.some((o) => o.id === orgId) ? await api.orgMembers(orgId).catch(() => []) : [];
@@ -75,7 +82,12 @@ function render() {
   if (tab === 'history') renderHistory(live);
   if (tab === 'team') renderTeam(live);
   if (tab === 'report') renderReportPreview(live, m);
+  const reportTab = document.querySelector('.tab[data-tab="report"]');
+  reportTab.innerHTML = `Report${can(plan, 'report') ? '' : proBadge()}`;
 }
+
+/** The free plan keeps the timer off this project (a running one can still stop). */
+const lockedOut = () => !detail.project.is_running && isPaused(plan, detail.project);
 
 // ---------------------------------------------------------------- header + timer
 
@@ -122,13 +134,14 @@ function renderTimer() {
   const secs = liveSeconds(p);
   $('timerTime').textContent = fmtHMS(secs);
   $('projTimer').classList.toggle('running', p.is_running);
-  $('timerBtn').textContent = p.is_running ? 'Pause' : 'Start';
-  const parts = [p.is_running ? `Running since ${fmtTime(p.run_started_at)}` : 'Paused'];
+  $('timerBtn').textContent = p.is_running ? 'Pause' : lockedOut() ? '🔒 Start' : 'Start';
+  const parts = [p.is_running ? `Running since ${fmtTime(p.run_started_at)}` : lockedOut() ? 'Locked on the free plan' : 'Paused'];
   if (p.hourly_rate > 0) parts.push(moneyOf(p, bill(p, secs)));
   $('timerSub').textContent = parts.join(' · ');
 }
 
 $('timerBtn').addEventListener('click', () => {
+  if (lockedOut()) return explainPaused(plan, detail.project, load);
   toggleTimer(detail.project, (action) => action().catch((err) => alert(String(err))));
 });
 $('phaseSelect').addEventListener('change', (e) => {
@@ -137,9 +150,16 @@ $('phaseSelect').addEventListener('change', (e) => {
 $('featureSelect').addEventListener('change', (e) => {
   api.setActiveFeature(PROJECT_ID, e.target.value || null).catch((err) => alert(String(err)));
 });
-$('restoreBtn').addEventListener('click', () => api.restoreProject(PROJECT_ID));
+$('restoreBtn').addEventListener('click', () => {
+  // Back in the list it takes a slot again.
+  const p = detail.project;
+  if (p.is_owner && !p.managed_only && !canAddProject(plan, projects)) return openPremium(plan, 'projects');
+  api.restoreProject(PROJECT_ID);
+});
 
 // ---------------------------------------------------------------- tabs
+
+onLockClick($('reportLocked'), () => plan);
 
 function setTab(name) {
   tab = name;
@@ -379,6 +399,13 @@ function reportOptions() {
 }
 
 function renderReportPreview(live, m) {
+  const locked = !can(plan, 'report');
+  $('reportLocked').classList.toggle('hidden', !locked);
+  $('reportLayout').classList.toggle('hidden', locked);
+  if (locked) {
+    $('reportLocked').innerHTML = lockedHtml('report');
+    return;
+  }
   if (!billingTouched) $('optBilling').checked = live.project.hourly_rate > 0;
   $('optBilling').disabled = !(live.project.hourly_rate > 0);
   $('optPeopleRow').classList.toggle('hidden', live.members.length < 2);

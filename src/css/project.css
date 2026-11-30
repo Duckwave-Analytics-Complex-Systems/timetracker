@@ -347,3 +347,6 @@
 .team-add { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 8px; }
 .team-add .field { flex: 1; margin: 0; }
 .team-leave { margin-top: 14px; }
+
+/* The report on the free plan (js/core/premium-ui.js) */
+.report-locked { max-width: 360px; margin: 40px auto; }

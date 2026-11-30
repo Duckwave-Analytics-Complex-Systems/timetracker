@@ -16,7 +16,10 @@
 //! 4. pull rows changed on the server since the last cursor
 //! 5. timer: push this device's start/stop through `push_timer()`, then
 //!    reconcile the local timer with the row the server returns
-//! 6. push again (reconciling may have booked a session)
+//! 6. plan: send the projects chosen here to keep the timer on the free plan,
+//!    then take the account's trial end, Premium and choice (skipped by a
+//!    server without them). The rules themselves are in js/core/plan.js.
+//! 7. push again (reconciling may have booked a session)
 //!
 //! All HTTP is blocking (`ureq`) and happens outside the `Db` lock.
 
@@ -45,6 +48,8 @@ const K_USER_ID: &str = "user_id"; // the account this device's data belongs to
 const K_USER_EMAIL: &str = "user_email";
 const K_PROFILE: &str = "profile";
 const K_REFUSED: &str = "refused_changes";
+const K_PLAN: &str = "plan"; // the account's my_plan() row
+const K_PLAN_CHOICE: &str = "plan_choice"; // PlanChoice
 
 fn cursor_key(e: Entity) -> String {
     format!("cursor:{}", e.table())
@@ -113,6 +118,43 @@ pub struct SyncStatus {
     pub profile: Option<Profile>,
     /// Local changes the server refused, undone here (see `push_rows`).
     pub refused_changes: i64,
+}
+
+/// The account's plan, as `my_plan()` returns it (supabase/schema.sql, "plan").
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct ServerPlan {
+    /// Unix ms: 30 days after the account was made.
+    pub trial_ends_at: Option<i64>,
+    /// Bought once, for life (unless refunded).
+    #[serde(default)]
+    pub premium: bool,
+    /// The projects the account chose to keep the timer on; `None` = no choice yet.
+    #[serde(default)]
+    pub active_projects: Option<Vec<String>>,
+}
+
+impl ServerPlan {
+    /// The trial runs or Premium is owned: the server pauses nothing.
+    fn unlocked(&self, now: i64) -> bool {
+        self.premium || self.trial_ends_at.is_some_and(|t| t > now)
+    }
+}
+
+/// The projects chosen to keep the timer on the free plan. `pending`: chosen
+/// here and not on the server yet.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+pub struct PlanChoice {
+    pub ids: Vec<String>,
+    #[serde(default)]
+    pub pending: bool,
+}
+
+/// What js/core/plan.js works the plan out from. `server` is `None` before
+/// the first sync, or when signed out.
+#[derive(Serialize, Clone)]
+pub struct PlanState {
+    pub server: Option<ServerPlan>,
+    pub choice: Option<PlanChoice>,
 }
 
 #[derive(Default)]
@@ -484,6 +526,54 @@ fn pull_rows(db: &Db, rest: &Rest) -> SyncResult<bool> {
     Ok(changed)
 }
 
+/// Sends a choice made here, then takes the account's plan from `my_plan()`.
+/// The account's choice replaces this computer's, unless this one hasn't
+/// gone up yet; a choice the server refuses (another device chose first) is
+/// dropped. While the account is unlocked nothing is paused, so no choice is
+/// kept. A server without plans answers 404: skipped.
+fn sync_plan(db: &Db, rest: &Rest) -> SyncResult<bool> {
+    let before = (load::<ServerPlan>(db, K_PLAN), load::<PlanChoice>(db, K_PLAN_CHOICE));
+    if let Some(sent) = before.1.clone().filter(|c| c.pending) {
+        let kept = match rest.rpc("choose_active_projects", json!({ "p_project_ids": sent.ids })) {
+            Ok(v) => Some(serde_json::from_value::<Vec<String>>(v).unwrap_or_default()),
+            Err(e) if e.starts_with("Server error 404") => return Ok(false),
+            Err(e) if e.starts_with("Server error 4") => None,
+            Err(e) => return Err(e),
+        };
+        // Only if it wasn't chosen again meanwhile.
+        if load::<PlanChoice>(db, K_PLAN_CHOICE).as_ref() == Some(&sent) {
+            store(db, K_PLAN_CHOICE, kept.map(|ids| PlanChoice { ids, pending: false }).as_ref())?;
+        }
+    }
+    let rows = match rest.rpc("my_plan", json!({})) {
+        Ok(v) => v,
+        Err(e) if e.starts_with("Server error 404") => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let row = match rows {
+        Value::Array(mut rows) if !rows.is_empty() => rows.swap_remove(0),
+        Value::Array(_) => return Ok(false),
+        row => row,
+    };
+    let plan: ServerPlan = serde_json::from_value(row).map_err(msg)?;
+    let local = load::<PlanChoice>(db, K_PLAN_CHOICE);
+    if !local.as_ref().is_some_and(|c| c.pending) {
+        let choice = if plan.unlocked(now_ms()) {
+            None
+        } else {
+            match (&plan.active_projects, local) {
+                (Some(ids), _) => Some(PlanChoice { ids: ids.clone(), pending: false }),
+                // The server doesn't have it: it goes up next time.
+                (None, Some(c)) => Some(PlanChoice { pending: true, ..c }),
+                (None, None) => None,
+            }
+        };
+        store(db, K_PLAN_CHOICE, choice.as_ref())?;
+    }
+    store(db, K_PLAN, Some(&plan))?;
+    Ok((load::<ServerPlan>(db, K_PLAN), load::<PlanChoice>(db, K_PLAN_CHOICE)) != before)
+}
+
 fn sync_timer(db: &Db, rest: &Rest) -> SyncResult<bool> {
     let device = device_id(db)?;
     let known: Option<RemoteTimer> = load(db, K_TIMER);
@@ -531,6 +621,7 @@ fn cycle(db: &Db, cfg: &Config, session: Session) -> SyncResult<bool> {
     changed |= pull_rows(db, &rest)?;
     changed |= db.stop_filed_timers(now_ms()).map_err(msg)?;
     changed |= sync_timer(db, &rest)?;
+    changed |= sync_plan(db, &rest)?;
     push_rows(db, &rest)?;
     Ok(changed)
 }
@@ -602,6 +693,7 @@ pub fn sign_in(app: &AppHandle, email: &str, password: &str) -> SyncResult<SyncS
             db.set_sync_meta(K_TIMER, None).map_err(msg)?;
             db.set_sync_meta(K_PROFILE, None).map_err(msg)?;
             db.set_sync_meta(K_REFUSED, None).map_err(msg)?;
+            db.set_sync_meta(K_PLAN_CHOICE, None).map_err(msg)?;
             db.set_sync_meta(K_USER_ID, Some(&session.user_id)).map_err(msg)?;
         }
         db.set_sync_meta(K_USER_EMAIL, Some(&session.email)).map_err(msg)?;
@@ -620,9 +712,25 @@ pub fn sign_out(app: &AppHandle) -> SyncResult<SyncStatus> {
         let state = app.state::<SyncState>();
         let _one_at_a_time = state.running.lock().unwrap();
         store::<Session>(&app.state::<Db>(), K_SESSION, None)?;
+        // That account's Premium no longer applies here.
+        store::<ServerPlan>(&app.state::<Db>(), K_PLAN, None)?;
         *state.status.lock().unwrap() = SyncStatus::default();
     }
     Ok(status(app))
+}
+
+// ---------------------------------------------------------------- plan
+
+pub fn plan_state(app: &AppHandle) -> PlanState {
+    let db = app.state::<Db>();
+    PlanState { server: load(&db, K_PLAN), choice: load(&db, K_PLAN_CHOICE) }
+}
+
+/// Keeps the timer on these projects (js/core/plan.js says how many). Goes
+/// to the server on the next sync, which the caller's `notify` asks for.
+pub fn choose_active_projects(app: &AppHandle, ids: Vec<String>) -> SyncResult<PlanState> {
+    store(&app.state::<Db>(), K_PLAN_CHOICE, Some(&PlanChoice { ids, pending: true }))?;
+    Ok(plan_state(app))
 }
 
 // ---------------------------------------------------------------- sharing

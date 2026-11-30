@@ -52,6 +52,10 @@ pub struct Project {
     /// aren't one of its members (and don't own it).
     #[serde(default)]
     pub managed_only: bool,
+    /// Unix ms when your last session on it ended; `None` = never tracked by
+    /// you. The free plan keeps the timer on the last used (js/core/plan.js).
+    #[serde(default)]
+    pub last_used_at: Option<i64>,
 }
 
 impl Project {
@@ -91,7 +95,8 @@ const SELECT_PROJECT: &str = "
            p.final_payment, p.org_id,
            EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id)
              AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id
-                             AND m.user_id = (SELECT value FROM sync_meta WHERE key = 'user_id'))
+                             AND m.user_id = (SELECT value FROM sync_meta WHERE key = 'user_id')),
+           (SELECT MAX(e.end_ts) FROM time_entries e WHERE e.project_id = p.id AND e.user_id IS NULL)
     FROM projects p
     LEFT JOIN phases ph ON ph.id = p.active_phase_id
     LEFT JOIN features f ON f.id = p.active_feature_id";
@@ -125,6 +130,7 @@ fn from_row(r: &Row) -> SqlResult<Project> {
         final_payment: r.get(24)?,
         org_id: r.get(25)?,
         managed_only: r.get(26)?,
+        last_used_at: r.get(27)?,
     })
 }
 
