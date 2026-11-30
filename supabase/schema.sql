@@ -1485,6 +1485,43 @@ begin
   delete from auth.users where id = uid;
 end $$;
 
+-- ---------------------------------------------------------------- plan
+
+-- Premium, as the stores report it: one row per person who bought it.
+-- Premium is a one-time purchase for life (a non-consumable product), so a
+-- row means Premium for good, unless the store refunds it (revoked_at).
+-- Written only with the service role (the store webhook: RevenueCat for Google
+-- Play and the App Store, later Stripe for the desktop); the apps read it
+-- through my_plan(). No grants and no policies on purpose: no direct access.
+create table if not exists public.entitlements (
+  user_id          uuid primary key references auth.users on delete cascade,
+  purchased_at     timestamptz not null default clock_timestamp(),
+  revoked_at       timestamptz,       -- refunded by the store: no longer Premium
+  source           text,              -- 'play' | 'app_store' | 'stripe' | 'manual'
+  product_id       text,
+  transaction_id   text,              -- the store's, to match a refund to its purchase
+  updated_at       timestamptz not null default clock_timestamp()
+);
+-- An earlier draft of this table had an expiry (subscriptions); never used.
+alter table public.entitlements add column if not exists purchased_at timestamptz not null default clock_timestamp();
+alter table public.entitlements add column if not exists revoked_at timestamptz;
+alter table public.entitlements add column if not exists transaction_id text;
+alter table public.entitlements drop column if exists premium_until;
+alter table public.entitlements enable row level security;
+
+-- Yours: when the free trial ends (30 days after the account was made, unix
+-- ms like the apps' other times) and whether you own Premium.
+drop function if exists public.my_plan();
+create function public.my_plan()
+returns table (trial_ends_at bigint, premium boolean)
+language sql stable security definer set search_path = '' as $$
+  select (extract(epoch from u.created_at + interval '30 days') * 1000)::bigint,
+         e.user_id is not null and e.revoked_at is null
+  from auth.users u
+  left join public.entitlements e on e.user_id = u.id
+  where u.id = (select auth.uid());
+$$;
+
 do $$
 declare f text;
 begin
@@ -1496,7 +1533,8 @@ begin
     'my_orgs()', 'my_org_members()', 'create_org(text)', 'join_org(text)', 'add_org_member(text, text)',
     'remove_org_member(text, uuid)', 'set_org_role(text, uuid, text)', 'update_org(text, jsonb)',
     'reset_org_join_code(text)', 'delete_org(text)', 'org_presence(text)',
-    'share_session(text, uuid[])', 'join_session(text, bigint, text)', 'decline_session(text)', 'my_shared_sessions()'
+    'share_session(text, uuid[])', 'join_session(text, bigint, text)', 'decline_session(text)', 'my_shared_sessions()',
+    'my_plan()'
   ] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
