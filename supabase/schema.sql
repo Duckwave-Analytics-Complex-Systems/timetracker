@@ -277,6 +277,10 @@ alter table public.profiles add column if not exists share_activity boolean not 
 -- { "base": "MXN", "rates": { "EUR": 18.5 } } = 1 EUR is 18.5 MXN. Typed by
 -- you, never fetched; used only while `base` is your currency.
 alter table public.profiles add column if not exists exchange_rates jsonb not null default '{}';
+-- The phone's Home modules shown, in order: ["today", "pending", ...]. Null =
+-- the app's default. Ids are not checked against a list, so a newer app can
+-- add modules without a server change.
+alter table public.profiles add column if not exists home_modules jsonb;
 
 -- Time someone tracked stays on a shared project after they delete their
 -- account (see delete_my_account), so it must not go with their user row. The
@@ -1301,7 +1305,8 @@ declare
   k text;
   allowed constant text[] := array[
     'display_name', 'avatar_kind', 'avatar_preset', 'avatar_color', 'avatar_data', 'currency', 'week_start',
-    'weekly_goal_hours', 'work_days', 'work_start', 'work_end', 'default_rate', 'share_activity', 'exchange_rates'];
+    'weekly_goal_hours', 'work_days', 'work_start', 'work_end', 'default_rate', 'share_activity', 'exchange_rates',
+    'home_modules'];
   hhmm constant text := '^([01][0-9]|2[0-3]):[0-5][0-9]$';
 begin
   if jsonb_typeof(p_changes) is distinct from 'object' then
@@ -1407,6 +1412,20 @@ begin
     p.exchange_rates := jsonb_build_object('base', v -> 'base', 'rates', v -> 'rates');
   end if;
 
+  if p_changes ? 'home_modules' then
+    v := p_changes -> 'home_modules';
+    if jsonb_typeof(v) = 'null' then
+      p.home_modules := null;
+    else
+      if jsonb_typeof(v) is distinct from 'array' or jsonb_array_length(v) > 20
+         or exists (select 1 from jsonb_array_elements(v) e
+                    where jsonb_typeof(e) <> 'string' or (e #>> '{}') !~ '^[a-z]{1,20}$') then
+        raise exception 'Home modules are a list of up to 20 names.';
+      end if;
+      p.home_modules := v;
+    end if;
+  end if;
+
   if p_changes ? 'share_activity' then
     p.share_activity := coalesce((p_changes ->> 'share_activity')::boolean, true);
   end if;
@@ -1417,7 +1436,7 @@ begin
     avatar_color = p.avatar_color, avatar_data = p.avatar_data, currency = p.currency,
     week_start = p.week_start, weekly_goal_hours = p.weekly_goal_hours, work_days = p.work_days,
     work_start = p.work_start, work_end = p.work_end, default_rate = p.default_rate,
-    exchange_rates = p.exchange_rates
+    exchange_rates = p.exchange_rates, home_modules = p.home_modules
   where id = p.id
   returning * into p;
   return p;
