@@ -42,3 +42,31 @@ test('totals stay per currency', () => {
   const e = addMoney(newTotal(), euro, 5);
   assert.equal(singleCurrency(e), 'EUR');
 });
+
+test('exchange rates: parse, keep yours out, sorted JSON', async () => {
+  const { parseRates, ratesJson } = await import('../src/js/core/money.js');
+  assert.deepEqual(parseRates('{"base":"USD","rates":{"EUR":1.1,"USD":1,"bad":2,"JPY":-1}}'), { base: 'USD', rates: { EUR: 1.1 } });
+  assert.deepEqual(parseRates('nonsense'), { base: null, rates: {} });
+  assert.equal(ratesJson('USD', { MXN: 0.05, EUR: 1.1 }), '{"base":"USD","rates":{"EUR":1.1,"MXN":0.05}}');
+});
+
+test('totals with rates: converted into yours, marked ≈; the rest stays apart', async () => {
+  const { convertTotal, setExchangeRates, ratesNeedReview } = await import('../src/js/core/money.js');
+  const jpy = { id: 'j', org_id: 'jp' };
+  setOrgCurrencies([{ id: 'eu', currency: 'EUR' }, { id: 'jp', currency: 'JPY' }]);
+  const t = addMoney(addMoney(addMoney(newTotal(), personal, 100), euro, 50), jpy, 3000);
+  assert.equal(fmtTotal(t), '$100.00 + €50.00 + ¥3,000');
+
+  setExchangeRates({ base: 'USD', rates: { EUR: 1.2 } });
+  assert.equal(fmtTotal(t), '≈ $160.00 + ¥3,000');
+  assert.equal(convertTotal(t).converted, true);
+
+  // rates for another currency than yours wait to be reviewed
+  setExchangeRates({ base: 'MXN', rates: { EUR: 20 } });
+  assert.equal(ratesNeedReview(), true);
+  assert.equal(fmtTotal(t), '$100.00 + €50.00 + ¥3,000');
+
+  setExchangeRates(null);
+  assert.equal(ratesNeedReview(), false);
+  setOrgCurrencies([{ id: 'eu', currency: 'EUR' }, { id: 'us', currency: 'USD' }, { id: 'none', currency: null }]);
+});

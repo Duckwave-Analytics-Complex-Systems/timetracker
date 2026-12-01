@@ -4,7 +4,7 @@
 // them up over every ended project.
 import { api } from '../core/api.js';
 import { escapeHtml, fmtDate, fmtHM, money, moneyIn } from '../core/format.js';
-import { addMoney, fmtTotal, moneyOf, newTotal, singleCurrency } from '../core/money.js';
+import { addMoney, convertTotal, fmtTotal, moneyOf, newTotal, singleCurrency } from '../core/money.js';
 import { earned, effectiveRate } from '../core/model.js';
 import { canAddProject } from '../core/plan.js';
 import { openPremium } from '../core/premium-ui.js';
@@ -25,13 +25,15 @@ function renderSummary(rows) {
   const seconds = rows.reduce((sum, p) => sum + p.total_seconds, 0);
   // The average rate only counts projects with a known amount, over their own hours.
   const paid = rows.filter((p) => earned(p, p.total_seconds) != null);
-  // Per currency; a rate over projects in different currencies means nothing.
+  // Per currency; a rate over projects in different currencies means nothing,
+  // unless your exchange rates bring them all into yours.
   const total = paid.reduce((t, p) => addMoney(t, p, earned(p, p.total_seconds)), newTotal());
-  const code = singleCurrency(total);
-  const amount = code === undefined ? null : total.get(code);
+  const { total: inYours, converted } = convertTotal(total);
+  const code = singleCurrency(inYours);
+  const amount = code === undefined ? null : inYours.get(code);
   const paidSeconds = paid.reduce((sum, p) => sum + p.total_seconds, 0);
   const rate = amount != null && paidSeconds > 0 ? amount / (paidSeconds / 3600) : null;
-  const rateText = rate == null ? '—' : `${code ? moneyIn(rate, code) : money(rate)}/h`;
+  const rateText = rate == null ? '—' : `${converted ? '≈ ' : ''}${code ? moneyIn(rate, code) : money(rate)}/h`;
   const unpaid = rows.length - paid.length;
   summaryEl.innerHTML = [
     tile('Ended projects', rows.length),
