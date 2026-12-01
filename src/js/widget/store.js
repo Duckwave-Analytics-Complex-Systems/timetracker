@@ -4,7 +4,7 @@
 import { api } from '../core/api.js';
 import { addDays, dayKey, startOfToday } from '../core/format.js';
 import { HEATMAP_FETCH_DAYS } from '../core/heatmap.js';
-import { setOrgCurrencies } from '../core/money.js';
+import { applyMoneyProfile, setOrgCurrencies } from '../core/money.js';
 import { PERSONAL, validWorkspace } from '../core/orgs.js';
 import { computePlan } from '../core/plan.js';
 
@@ -44,7 +44,7 @@ export function onRefresh(fn) {
 export async function refresh() {
   const request = ++latestRequest;
   const today = new Date();
-  const [projects, archived, dailyRows, spans, orgs, shared, planState] = await Promise.all([
+  const [projects, archived, dailyRows, spans, orgs, shared, planState, cloud] = await Promise.all([
     api.projects(),
     api.archivedProjects(),
     api.daily(dayKey(addDays(today, -(DAILY_FETCH_DAYS - 1))), dayKey(today)),
@@ -52,10 +52,12 @@ export async function refresh() {
     api.orgs(),
     api.sharedSessions().catch(() => ({ me: null, sessions: [] })),
     api.plan().catch(() => null),
+    api.cloudStatus().catch(() => null),
   ]);
   if (request !== latestRequest) return; // a newer refresh already landed
   const workspace = validWorkspace(localStorage.getItem(WORKSPACE_STORAGE_KEY) || PERSONAL, orgs);
   setOrgCurrencies(orgs); // before anything draws money
+  applyMoneyProfile(cloud?.profile); // your currency and exchange rates, from the phone
   const plan = computePlan(planState, projects);
   Object.assign(state, { projects, archived, dailyRows, spans, orgs, workspace, sessions: shared.sessions, me: shared.me, plan });
   listeners.forEach((fn) => fn());

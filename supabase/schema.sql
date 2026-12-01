@@ -273,6 +273,10 @@ alter table public.profiles add column if not exists default_rate double precisi
 alter table public.profiles add column if not exists updated_at timestamptz not null default clock_timestamp();
 -- Organizations: whether teammates see when you're tracking one of its projects (org_presence()).
 alter table public.profiles add column if not exists share_activity boolean not null default true;
+-- Your own exchange rates, to add totals in other currencies to yours:
+-- { "base": "MXN", "rates": { "EUR": 18.5 } } = 1 EUR is 18.5 MXN. Typed by
+-- you, never fetched; used only while `base` is your currency.
+alter table public.profiles add column if not exists exchange_rates jsonb not null default '{}';
 
 -- Time someone tracked stays on a shared project after they delete their
 -- account (see delete_my_account), so it must not go with their user row. The
@@ -1297,7 +1301,7 @@ declare
   k text;
   allowed constant text[] := array[
     'display_name', 'avatar_kind', 'avatar_preset', 'avatar_color', 'avatar_data', 'currency', 'week_start',
-    'weekly_goal_hours', 'work_days', 'work_start', 'work_end', 'default_rate', 'share_activity'];
+    'weekly_goal_hours', 'work_days', 'work_start', 'work_end', 'default_rate', 'share_activity', 'exchange_rates'];
   hhmm constant text := '^([01][0-9]|2[0-3]):[0-5][0-9]$';
 begin
   if jsonb_typeof(p_changes) is distinct from 'object' then
@@ -1386,6 +1390,23 @@ begin
     end if;
   end if;
 
+  if p_changes ? 'exchange_rates' then
+    v := p_changes -> 'exchange_rates';
+    if jsonb_typeof(v) is distinct from 'object'
+       or coalesce(v ->> 'base', '') !~ '^[A-Z]{3}$'
+       or jsonb_typeof(v -> 'rates') is distinct from 'object' then
+      raise exception 'Exchange rates are { base, rates }.';
+    end if;
+    if (select count(*) from jsonb_object_keys(v -> 'rates')) > 50 then
+      raise exception 'At most 50 exchange rates.';
+    end if;
+    if exists (select 1 from jsonb_each(v -> 'rates') r
+               where r.key !~ '^[A-Z]{3}$' or jsonb_typeof(r.value) <> 'number' or (r.value #>> '{}')::numeric <= 0) then
+      raise exception 'An exchange rate is a positive number for a 3-letter currency code.';
+    end if;
+    p.exchange_rates := jsonb_build_object('base', v -> 'base', 'rates', v -> 'rates');
+  end if;
+
   if p_changes ? 'share_activity' then
     p.share_activity := coalesce((p_changes ->> 'share_activity')::boolean, true);
   end if;
@@ -1395,7 +1416,8 @@ begin
     display_name = p.display_name, avatar_kind = p.avatar_kind, avatar_preset = p.avatar_preset,
     avatar_color = p.avatar_color, avatar_data = p.avatar_data, currency = p.currency,
     week_start = p.week_start, weekly_goal_hours = p.weekly_goal_hours, work_days = p.work_days,
-    work_start = p.work_start, work_end = p.work_end, default_rate = p.default_rate
+    work_start = p.work_start, work_end = p.work_end, default_rate = p.default_rate,
+    exchange_rates = p.exchange_rates
   where id = p.id
   returning * into p;
   return p;

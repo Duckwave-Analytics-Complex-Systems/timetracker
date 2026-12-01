@@ -6,7 +6,7 @@
 // edits made here, in the widget, or in another window all show up.
 import { api, onDataChanged } from '../core/api.js';
 import { escapeHtml, fmtDate, fmtHMS, fmtTime, formatCurrency } from '../core/format.js';
-import { currencyOf, moneyOf, setOrgCurrencies } from '../core/money.js';
+import { applyMoneyProfile, currencyOf, moneyOf, setOrgCurrencies } from '../core/money.js';
 import { bill, billedPeople, effectiveRate, liveSeconds, pricePerHour } from '../core/model.js';
 import { appWindow, getAppVersion, saveDialog, writeTextFile } from '../core/tauri.js';
 import { setupTitlebar } from '../core/titlebar.js';
@@ -51,6 +51,7 @@ async function load() {
     ]);
     tier = await loadPlan(projects);
     setOrgCurrencies(orgs); // before anything draws money
+    applyMoneyProfile(cloud?.profile); // your currency and exchange rates, from the phone
     const orgId = detail.project.org_id;
     orgPeople = orgId && orgs.some((o) => o.id === orgId) ? await api.orgMembers(orgId).catch(() => []) : [];
   } catch (err) {

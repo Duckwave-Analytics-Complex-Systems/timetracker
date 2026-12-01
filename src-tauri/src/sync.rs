@@ -87,8 +87,10 @@ struct Session {
     email: String,
 }
 
-/// Your name and the code others use to add you to a project.
-#[derive(Serialize, Deserialize, Clone)]
+/// Your name and the code others use to add you to a project, and what
+/// money is shown in: your currency and your exchange rates (both set on
+/// the phone; js/core/money.js uses them).
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
 pub struct Profile {
     pub display_name: String,
     pub share_code: String,
@@ -96,6 +98,12 @@ pub struct Profile {
     /// On unless turned off (and for a profile stored before it existed).
     #[serde(default = "on")]
     pub share_activity: bool,
+    /// 3-letter code; `None` for a profile stored before it was kept here.
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// { base, rates: { CODE: units of base per 1 } }, as the server keeps it.
+    #[serde(default)]
+    pub exchange_rates: Value,
 }
 
 fn on() -> bool {
@@ -611,11 +619,15 @@ fn fresh_session(db: &Db, cfg: &Config, session: Session) -> SyncResult<Session>
 fn cycle(db: &Db, cfg: &Config, session: Session) -> SyncResult<bool> {
     let session = fresh_session(db, cfg, session)?;
     let rest = Rest { cfg, token: &session.access_token };
-    if db.sync_meta(K_PROFILE).map_err(msg)?.is_none() {
-        store(db, K_PROFILE, Some(&rest.profile("ensure_profile", json!({}))?))?;
+    // Every time: the currency and exchange rates are changed on the phone.
+    let profile = rest.profile("ensure_profile", json!({}))?;
+    let profile_changed = load::<Profile>(db, K_PROFILE).as_ref() != Some(&profile);
+    if profile_changed {
+        store(db, K_PROFILE, Some(&profile))?;
     }
     push_rows(db, &rest)?;
-    let mut changed = sync_members(db, &rest)?;
+    let mut changed = profile_changed;
+    changed |= sync_members(db, &rest)?;
     changed |= sync_orgs(db, &rest)?;
     changed |= sync_sessions(db, &rest)?;
     changed |= pull_rows(db, &rest)?;

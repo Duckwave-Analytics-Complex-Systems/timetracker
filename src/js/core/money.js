@@ -7,7 +7,7 @@
 // own amounts stay in its currency. Pure, shared with the Android app through
 // its src/lib/shared.js; each app calls setOrgCurrencies() whenever it
 // reloads the organizations, and setExchangeRates() with the profile.
-import { formatCurrency, money, moneyIn } from './format.js';
+import { formatCurrency, money, moneyIn, setFormatCurrency } from './format.js';
 
 const CODE = /^[A-Z]{3}$/;
 let orgCurrency = new Map(); // org id -> its currency code
@@ -52,6 +52,16 @@ export function ratesJson(base, rates) {
 export function setExchangeRates(value) {
   const { base, rates } = parseRates(value);
   exchange = { base, rates: new Map(Object.entries(rates)) };
+}
+
+/**
+ * The desktop's money settings from the synced profile (cloud status): your
+ * currency, then your rates. Without a profile (not signed in) nothing changes.
+ */
+export function applyMoneyProfile(profile) {
+  if (!profile) return;
+  if (CODE.test(profile.currency || '')) setFormatCurrency(profile.currency);
+  setExchangeRates(profile.exchange_rates);
 }
 
 /** True if your rates were set for another currency than yours (to review). */
