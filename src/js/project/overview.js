@@ -20,7 +20,7 @@ export function renderOverview(host, { live, m }) {
 
     <section class="panel">
       <div class="panel-head"><h2>Progress</h2><span class="panel-hint">Work done should keep pace with time and budget</span></div>
-      ${progressBarsHtml(m)}
+      ${progressBarsHtml(m, project)}
     </section>
 
     <section class="panel">
@@ -35,7 +35,7 @@ export function renderOverview(host, { live, m }) {
 
     ${live.members.length > 1 ? `<section class="panel">
       <div class="panel-head"><h2>Hours by person</h2><span class="panel-total">${fmtHours(m.spentH)}</span></div>
-      ${memberTableHtml(live.members, live.totalSeconds)}
+      ${memberTableHtml(live.members, live.totalSeconds, { project })}
     </section>` : ''}
 
     <div class="two-col">

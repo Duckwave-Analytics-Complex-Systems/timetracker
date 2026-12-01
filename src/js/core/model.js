@@ -27,12 +27,36 @@ export function bill(p, seconds) {
 }
 
 /**
+ * The project's budget in hours: budget_hours, else its total cost
+ * (budget_amount) turned into hours at what an hour bills (rate x people).
+ * Null when it has neither, or a cost but no rate. The sum of phase estimates,
+ * the last fallback, is metrics.js's.
+ */
+export function budgetHours(p) {
+  if (p.budget_hours > 0) return p.budget_hours;
+  const perHour = (p.hourly_rate || 0) * billedPeople(p);
+  return p.budget_amount > 0 && perHour > 0 ? p.budget_amount / perHour : null;
+}
+
+/**
  * What a project earned: the final payment entered when it was ended, else
- * its hourly bill. Null when neither is known (no rate, no payment).
+ * its hourly bill, else (an ended project without a rate) its total-cost
+ * budget, the agreed price. Null when none is known.
  */
 export function earned(p, seconds) {
   if (p.final_payment > 0) return p.final_payment;
-  return p.hourly_rate > 0 ? bill(p, seconds) : null;
+  if (p.hourly_rate > 0) return bill(p, seconds);
+  return p.archived && p.budget_amount > 0 ? p.budget_amount : null;
+}
+
+/**
+ * A price agreed for the whole project (a total-cost budget without an
+ * hourly rate) per hour tracked so far: what an hour of it is really worth.
+ * Null when there's no such price or no time.
+ */
+export function pricePerHour(p, seconds) {
+  if (p.hourly_rate > 0 || !(p.budget_amount > 0) || !(seconds > 0)) return null;
+  return p.budget_amount / (seconds / 3600);
 }
 
 /** Earned per tracked hour, or null without earnings or time. */

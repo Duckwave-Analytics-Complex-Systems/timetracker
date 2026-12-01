@@ -3,7 +3,9 @@
 // always agree.
 //
 // Vocabulary:
-//   budget     planned hours: project.budget_hours, else the sum of phase estimates
+//   budget     planned hours: project.budget_hours, else its total cost in hours at
+//              its rate (model.js budgetHours), else the sum of phase estimates.
+//              A cost budget also comes as money: budgetCost { budget, spent }
 //   completion work done, 0..1: each phase's progress %, weighted by its estimate
 //              (by its length in days when no phase has an estimate)
 //   planned    completion the schedule expects by today, same weighting,
@@ -12,7 +14,7 @@
 //              (> 1: progress costs fewer hours than planned)
 // Features only split the hours: they never affect completion, plan or health.
 import { addDays, clamp, dayKey, daysBetween, fmtDate, fmtHours, parseDay, pct, startOfToday, startOfWeek } from '../core/format.js';
-import { liveAdditions, liveSeconds, openSessionSeconds } from '../core/model.js';
+import { bill, budgetHours, liveAdditions, liveSeconds, openSessionSeconds } from '../core/model.js';
 
 export const isMilestone = (ph) => ph.kind === 'milestone';
 
@@ -76,7 +78,11 @@ export function computeMetrics({ project, phases, features, daily, totalSeconds 
   const work = phases.filter((p) => !isMilestone(p));
   const spentH = totalSeconds / 3600;
   const estimatedH = sum(work, (p) => p.estimated_hours);
-  const budgetH = project.budget_hours > 0 ? project.budget_hours : estimatedH > 0 ? estimatedH : null;
+  const ownH = budgetHours(project);
+  const budgetH = ownH ?? (estimatedH > 0 ? estimatedH : null);
+  // 'hours' | 'cost' | 'phases' | null: where the budget comes from.
+  const budgetSource = ownH != null ? (project.budget_hours > 0 ? 'hours' : 'cost') : budgetH != null ? 'phases' : null;
+  const budgetCost = budgetSource === 'cost' ? { budget: project.budget_amount, spent: bill(project, totalSeconds) } : null;
   const remainingH = budgetH != null ? budgetH - spentH : null; // negative = over budget
   const budgetUsed = budgetH ? spentH / budgetH : null;
   const assignedH = sum(phases, (p) => p.spent_seconds) / 3600;
@@ -196,7 +202,7 @@ export function computeMetrics({ project, phases, features, daily, totalSeconds 
   }
 
   return {
-    spentH, estimatedH, budgetH, remainingH, budgetUsed, unassignedH,
+    spentH, estimatedH, budgetH, budgetSource, budgetCost, remainingH, budgetUsed, unassignedH,
     start, due, today, totalDays, timelineElapsed, daysLeft,
     completion, planned, earnedH, efficiency, eacH, weeklyPace, workLeftH, forecastFinish,
     phaseRows, featureRows, featureUnassignedH, health, notes,

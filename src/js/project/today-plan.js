@@ -3,6 +3,7 @@
 // passed due date, budget hours still to do before it, pending items, and
 // having been worked on lately; the top few make the plan.
 import { addDays, dayKey, daysBetween, parseDay } from '../core/format.js';
+import { budgetHours } from '../core/model.js';
 import { isWorkingDay } from '../core/profile-stats.js';
 
 export const PLAN_SIZE = 3;
@@ -16,7 +17,8 @@ export function workingDaysBetween(from, to, workDays) {
 }
 
 /**
- * projects: [{ id, name, due_day, budget_hours, estimated_hours, last_end_day,
+ * projects: [{ id, name, due_day, budget_hours, budget_amount, hourly_rate, people_count, shared,
+ *   estimated_hours, last_end_day,
  *   total_seconds, last_worked_day }] (active ones). The due date and budget
  * fall back to the phases' (last end, summed estimates), like metrics.js.
  * opts: { today: Date, pending: Map(id -> open items), workDays, dayHours }.
@@ -36,7 +38,7 @@ export function planToday(projects, { today = new Date(), pending = new Map(), w
     let hours = null;
 
     const due = parseDay(p.due_day || p.last_end_day);
-    const budget = p.budget_hours > 0 ? p.budget_hours : p.estimated_hours > 0 ? p.estimated_hours : null;
+    const budget = budgetHours(p) ?? (p.estimated_hours > 0 ? p.estimated_hours : null);
     const left = budget != null ? budget - (p.total_seconds || 0) / 3600 : null;
     if (due) {
       const days = daysBetween(start, due);

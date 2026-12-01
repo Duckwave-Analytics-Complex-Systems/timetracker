@@ -7,7 +7,7 @@
 import { api, onDataChanged } from '../core/api.js';
 import { escapeHtml, fmtDate, fmtHMS, fmtTime, formatCurrency } from '../core/format.js';
 import { currencyOf, moneyOf, setOrgCurrencies } from '../core/money.js';
-import { bill, billedPeople, effectiveRate, liveSeconds } from '../core/model.js';
+import { bill, billedPeople, effectiveRate, liveSeconds, pricePerHour } from '../core/model.js';
 import { appWindow, getAppVersion, saveDialog, writeTextFile } from '../core/tauri.js';
 import { setupTitlebar } from '../core/titlebar.js';
 import { editNote, toggleTimer } from '../core/session-notes.js';
@@ -110,6 +110,10 @@ function renderHeader(live, m) {
   if (p.final_payment > 0) {
     const rate = effectiveRate(p, p.total_seconds);
     meta.push(`<span class="earnings">Paid ${moneyOf(p, p.final_payment)}${rate != null ? ` · ${moneyOf(p, rate)}/h` : ''}</span>`);
+  } else if (p.budget_amount > 0 && !(p.hourly_rate > 0)) {
+    // A price for the whole project: what an hour of it is worth so far.
+    const rate = pricePerHour(p, live.totalSeconds);
+    meta.push(`<span class="earnings" title="The total cost divided by the hours tracked">Price ${moneyOf(p, p.budget_amount)}${rate != null ? ` · ${moneyOf(p, rate)}/h so far` : ''}</span>`);
   }
   $('projMeta').innerHTML = meta.join('<span class="sep">·</span>');
 
@@ -335,7 +339,7 @@ function renderTeam(live) {
   if (!signedIn) {
     $('teamHost').innerHTML = '<div class="empty-note">Sign in to Cloud sync to share this project (Settings ☰ → Cloud sync).</div>';
   } else if (live.members.length) {
-    $('teamHost').innerHTML = memberTableHtml(live.members, live.totalSeconds, { removable: p.is_owner });
+    $('teamHost').innerHTML = memberTableHtml(live.members, live.totalSeconds, { removable: p.is_owner, project: p });
   } else {
     $('teamHost').innerHTML = '<div class="empty-note">This project hasn\'t synced yet.</div>';
   }

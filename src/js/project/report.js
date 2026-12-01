@@ -121,8 +121,10 @@ export function reportHtml(live, m, opts) {
       </div>
     </div>`));
 
-  parts.push(section(L('pdf.keyFigures', 'Key figures'), kpiTilesHtml(m, opts.includeBilling ? project : { ...project, hourly_rate: 0 }, live.totalSeconds)));
-  parts.push(section(L('pdf.progress', 'Progress'), progressBarsHtml(m)));
+  // Without billing, no money anywhere: the project goes in with no rate.
+  const billed = opts.includeBilling ? project : { ...project, hourly_rate: 0 };
+  parts.push(section(L('pdf.keyFigures', 'Key figures'), kpiTilesHtml(m, billed, live.totalSeconds)));
+  parts.push(section(L('pdf.progress', 'Progress'), progressBarsHtml(m, billed)));
 
   if (m.phaseRows.length) {
     parts.push(section(L('pdf.schedule', 'Schedule'), `
@@ -131,7 +133,7 @@ export function reportHtml(live, m, opts) {
   }
   if (opts.includePhases) parts.push(section(L('pdf.hoursByPhase', 'Hours by phase'), phaseTableHtml(m)));
   if (opts.includeFeatures && m.featureRows.length) parts.push(section(L('pdf.hoursByFeature', 'Hours by feature'), featureTableHtml(m)));
-  if (opts.includePeople && live.members.length > 1) parts.push(section(L('pdf.hoursByPerson', 'Hours by person'), memberTableHtml(live.members, live.totalSeconds)));
+  if (opts.includePeople && live.members.length > 1) parts.push(section(L('pdf.hoursByPerson', 'Hours by person'), memberTableHtml(live.members, live.totalSeconds, { project: billed })));
   const noted = opts.includeSessions ? sessionRows(live).filter((s) => s.note) : [];
   if (noted.length) parts.push(section(L('pdf.sessionNotes', 'Session notes'), sessionTableHtml(noted), 'rpt-wide'));
   if (opts.includeCharts) {
