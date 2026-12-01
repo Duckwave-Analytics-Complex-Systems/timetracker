@@ -406,6 +406,29 @@ fn filing_a_running_project_stops_and_hides_it() {
 }
 
 #[test]
+fn a_budget_is_in_hours_or_a_total_cost() {
+    let db = fresh("budget");
+    db.create_project("a", "A", 50.0, 1, 0).unwrap();
+    let plan = |hours: Option<f64>, amount: Option<f64>| PlanInput {
+        description: None, start_day: None, due_day: None, budget_hours: hours, budget_amount: amount,
+    };
+
+    db.update_plan("a", &plan(Some(40.0), None)).unwrap();
+    let p = project(&db, "a");
+    assert_eq!((p.budget_hours, p.budget_amount), (Some(40.0), None));
+
+    // a cost replaces the hours
+    db.update_plan("a", &plan(Some(40.0), Some(2000.0))).unwrap();
+    let p = project(&db, "a");
+    assert_eq!((p.budget_hours, p.budget_amount), (None, Some(2000.0)));
+
+    // both optional
+    db.update_plan("a", &plan(None, Some(0.0))).unwrap();
+    let p = project(&db, "a");
+    assert_eq!((p.budget_hours, p.budget_amount), (None, None));
+}
+
+#[test]
 fn ending_a_project_files_it_with_its_final_payment() {
     let db = fresh("end");
     db.create_project("a", "A", 0.0, 1, 0).unwrap();

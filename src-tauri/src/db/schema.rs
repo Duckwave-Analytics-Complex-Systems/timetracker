@@ -38,7 +38,9 @@ const TABLES: &str = "
         -- v6.2
         final_payment   REAL,                        -- set when the project is ended; NULL = bill by hours
         -- v6.3
-        org_id          TEXT                         -- organization it belongs to; NULL = personal
+        org_id          TEXT,                        -- organization it belongs to; NULL = personal
+        -- v6.4
+        budget_amount   REAL                         -- total cost budget, project currency; set instead of budget_hours
     );
 
     -- v6.3: the organizations you're in and their people, refreshed from
@@ -171,6 +173,7 @@ pub(super) fn migrate(conn: &mut Connection) -> SqlResult<()> {
     ensure_column(conn, "time_entries", "user_id", "TEXT")?; // v6
     ensure_column(conn, "projects", "final_payment", "REAL")?; // v6.2
     ensure_column(conn, "projects", "org_id", "TEXT")?; // v6.3
+    ensure_column(conn, "projects", "budget_amount", "REAL")?; // v6.4
 
     conn.execute_batch(INDEXES)?;
     conn.execute_batch(super::sync::SYNC_TABLES)?; // v6

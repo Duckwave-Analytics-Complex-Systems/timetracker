@@ -5,8 +5,8 @@
 // to whichever tab is visible. Reloads on every `data-changed` event, so
 // edits made here, in the widget, or in another window all show up.
 import { api, onDataChanged } from '../core/api.js';
-import { escapeHtml, fmtDate, fmtHMS, fmtTime } from '../core/format.js';
-import { moneyOf, setOrgCurrencies } from '../core/money.js';
+import { escapeHtml, fmtDate, fmtHMS, fmtTime, formatCurrency } from '../core/format.js';
+import { currencyOf, moneyOf, setOrgCurrencies } from '../core/money.js';
 import { bill, billedPeople, effectiveRate, liveSeconds } from '../core/model.js';
 import { appWindow, getAppVersion, saveDialog, writeTextFile } from '../core/tauri.js';
 import { setupTitlebar } from '../core/titlebar.js';
@@ -37,7 +37,7 @@ let cloud = null; // cloud sync status, for the Team tab
 let orgs = []; // your organizations, for the project's (header, Team tab)
 let orgPeople = []; // the people of the project's organization, to add from
 let projects = []; // your active projects, for the plan
-let plan = null; // what your plan lets you do (core/plan.js)
+let tier = null; // what your plan lets you do (core/plan.js)
 let tab = 'overview';
 let zoom = ZOOMS[localStorage.getItem(ZOOM_KEY)] ? localStorage.getItem(ZOOM_KEY) : 'week';
 let appVersion = '';
@@ -49,7 +49,7 @@ async function load() {
     [detail, cloud, orgs, projects] = await Promise.all([
       api.projectDetail(PROJECT_ID), api.cloudStatus(), api.orgs().catch(() => []), api.projects().catch(() => []),
     ]);
-    plan = await loadPlan(projects);
+    tier = await loadPlan(projects);
     setOrgCurrencies(orgs); // before anything draws money
     const orgId = detail.project.org_id;
     orgPeople = orgId && orgs.some((o) => o.id === orgId) ? await api.orgMembers(orgId).catch(() => []) : [];
@@ -83,11 +83,11 @@ function render() {
   if (tab === 'team') renderTeam(live);
   if (tab === 'report') renderReportPreview(live, m);
   const reportTab = document.querySelector('.tab[data-tab="report"]');
-  reportTab.innerHTML = `Report${can(plan, 'report') ? '' : proBadge()}`;
+  reportTab.innerHTML = `Report${can(tier, 'report') ? '' : proBadge()}`;
 }
 
 /** The free plan keeps the timer off this project (a running one can still stop). */
-const lockedOut = () => !detail.project.is_running && isPaused(plan, detail.project);
+const lockedOut = () => !detail.project.is_running && isPaused(tier, detail.project);
 
 // ---------------------------------------------------------------- header + timer
 
@@ -141,7 +141,7 @@ function renderTimer() {
 }
 
 $('timerBtn').addEventListener('click', () => {
-  if (lockedOut()) return explainPaused(plan, detail.project, load);
+  if (lockedOut()) return explainPaused(tier, detail.project, load);
   toggleTimer(detail.project, (action) => action().catch((err) => alert(String(err))));
 });
 $('phaseSelect').addEventListener('change', (e) => {
@@ -153,13 +153,13 @@ $('featureSelect').addEventListener('change', (e) => {
 $('restoreBtn').addEventListener('click', () => {
   // Back in the list it takes a slot again.
   const p = detail.project;
-  if (p.is_owner && !p.managed_only && !canAddProject(plan, projects)) return openPremium(plan, 'projects');
+  if (p.is_owner && !p.managed_only && !canAddProject(tier, projects)) return openPremium(tier, 'projects');
   api.restoreProject(PROJECT_ID);
 });
 
 // ---------------------------------------------------------------- tabs
 
-onLockClick($('reportLocked'), () => plan);
+onLockClick($('reportLocked'), () => tier);
 
 function setTab(name) {
   tab = name;
@@ -174,6 +174,10 @@ document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () 
 // ---------------------------------------------------------------- schedule tab
 
 const plan = { start: $('planStart'), due: $('planDue'), budget: $('planBudget'), desc: $('planDesc') };
+// The budget is optional, in hours or as the project's total cost (never both).
+// `budgetUnit` is the unit picked here and not saved yet; null = the saved one.
+let budgetUnit = null;
+const savedUnit = (p) => (p.budget_amount > 0 ? 'cost' : 'hours');
 
 function renderSchedule(live, m) {
   const p = live.project;
@@ -181,11 +185,24 @@ function renderSchedule(live, m) {
   if (!$('planForm').contains(document.activeElement)) {
     plan.start.value = p.start_day || '';
     plan.due.value = p.due_day || '';
-    plan.budget.value = p.budget_hours || '';
     plan.desc.value = p.description || '';
   }
   for (const field of Object.values(plan)) field.disabled = !p.is_owner;
-  plan.budget.placeholder = m.estimatedH > 0 ? `Sum of phases: ${Math.round(m.estimatedH)}` : 'Sum of phases';
+  const unit = budgetUnit ?? savedUnit(p);
+  if (document.activeElement !== plan.budget) {
+    const saved = unit === 'cost' ? p.budget_amount : unit === savedUnit(p) ? p.budget_hours : null;
+    plan.budget.value = saved > 0 ? saved : '';
+  }
+  $('budgetUnit').querySelectorAll('button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.unit === unit));
+    b.disabled = !p.is_owner;
+  });
+  const currency = currencyOf(p) || formatCurrency();
+  $('planBudgetLabel').textContent = unit === 'cost' ? `Budget (${currency})` : 'Budget (hours)';
+  plan.budget.placeholder = unit === 'cost' ? 'Optional'
+    : m.estimatedH > 0 ? `Sum of phases: ${Math.round(m.estimatedH)}` : 'Sum of phases';
+  plan.budget.title = unit === 'cost' && !(p.hourly_rate > 0)
+    ? 'Without an hourly rate, a cost budget is not counted in estimation accuracy.' : '';
   $('zoomSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.zoom === zoom)));
   const readOnly = p.archived;
   $('addPhaseBtn').disabled = readOnly;
@@ -212,6 +229,22 @@ function phaseInput(row) {
   return { id, project_id, name, kind, color, start_day, end_day, estimated_hours, progress };
 }
 
+/** The budget field as { budget_hours, budget_amount }: one of them, or neither. */
+function budgetFields() {
+  const value = parseFloat(plan.budget.value) > 0 ? parseFloat(plan.budget.value) : null;
+  const unit = budgetUnit ?? savedUnit(detail?.project ?? {});
+  return unit === 'cost' ? { budget_hours: null, budget_amount: value } : { budget_hours: value, budget_amount: null };
+}
+
+$('budgetUnit').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-unit]');
+  if (!b || b.disabled) return;
+  budgetUnit = b.dataset.unit;
+  plan.budget.value = ''; // a number in the other unit means nothing here
+  render();
+  plan.budget.focus();
+});
+
 async function savePlan() {
   const status = $('planStatus');
   if (plan.start.value && plan.due.value && plan.due.value < plan.start.value) {
@@ -224,8 +257,9 @@ async function savePlan() {
       description: plan.desc.value,
       start_day: plan.start.value || null,
       due_day: plan.due.value || null,
-      budget_hours: parseFloat(plan.budget.value) || null,
+      ...budgetFields(),
     });
+    budgetUnit = null;
     status.textContent = 'Saved ✓';
     status.className = 'panel-hint ok';
     setTimeout(() => { status.textContent = ''; }, 2000);
@@ -399,7 +433,7 @@ function reportOptions() {
 }
 
 function renderReportPreview(live, m) {
-  const locked = !can(plan, 'report');
+  const locked = !can(tier, 'report');
   $('reportLocked').classList.toggle('hidden', !locked);
   $('reportLayout').classList.toggle('hidden', locked);
   if (locked) {

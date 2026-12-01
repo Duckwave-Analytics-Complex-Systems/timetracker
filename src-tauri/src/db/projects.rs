@@ -32,6 +32,10 @@ pub struct Project {
     pub due_day: Option<String>,
     /// Explicit budget. When `None`, the budget is the sum of phase estimates.
     pub budget_hours: Option<f64>,
+    /// Budget as the project's total cost, in its currency. Set instead of
+    /// `budget_hours`; turned into hours with `hourly_rate` (js/project/estimation.js).
+    #[serde(default)]
+    pub budget_amount: Option<f64>,
     pub active_phase_id: Option<String>,
     pub active_phase_name: Option<String>,
     pub active_phase_color: Option<i64>,
@@ -81,6 +85,8 @@ pub struct PlanInput {
     pub start_day: Option<String>,
     pub due_day: Option<String>,
     pub budget_hours: Option<f64>,
+    #[serde(default)]
+    pub budget_amount: Option<f64>,
 }
 
 const SELECT_PROJECT: &str = "
@@ -96,7 +102,8 @@ const SELECT_PROJECT: &str = "
            EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id)
              AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id
                              AND m.user_id = (SELECT value FROM sync_meta WHERE key = 'user_id')),
-           (SELECT MAX(e.end_ts) FROM time_entries e WHERE e.project_id = p.id AND e.user_id IS NULL)
+           (SELECT MAX(e.end_ts) FROM time_entries e WHERE e.project_id = p.id AND e.user_id IS NULL),
+           p.budget_amount
     FROM projects p
     LEFT JOIN phases ph ON ph.id = p.active_phase_id
     LEFT JOIN features f ON f.id = p.active_feature_id";
@@ -131,6 +138,7 @@ fn from_row(r: &Row) -> SqlResult<Project> {
         org_id: r.get(25)?,
         managed_only: r.get(26)?,
         last_used_at: r.get(27)?,
+        budget_amount: r.get(28)?,
     })
 }
 
@@ -197,14 +205,19 @@ impl Db {
         Ok(())
     }
 
+    /// The budget is in hours or a total cost, never both: a cost wins.
     pub fn update_plan(&self, id: &str, plan: &PlanInput) -> SqlResult<()> {
+        let amount = positive(plan.budget_amount);
+        let hours = if amount.is_some() { None } else { positive(plan.budget_hours) };
         self.conn().execute(
-            "UPDATE projects SET description = ?1, start_day = ?2, due_day = ?3, budget_hours = ?4 WHERE id = ?5",
+            "UPDATE projects SET description = ?1, start_day = ?2, due_day = ?3, budget_hours = ?4,
+                                 budget_amount = ?5 WHERE id = ?6",
             params![
                 non_empty(&plan.description),
                 non_empty(&plan.start_day),
                 non_empty(&plan.due_day),
-                plan.budget_hours.filter(|h| *h > 0.0),
+                hours,
+                amount,
                 id
             ],
         )?;

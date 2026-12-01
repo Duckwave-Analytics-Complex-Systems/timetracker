@@ -82,7 +82,16 @@
           <div class="plan-grid">
             <label class="field"><span>Start date</span><input type="date" id="planStart" /></label>
             <label class="field"><span>Due date</span><input type="date" id="planDue" /></label>
-            <label class="field"><span>Budget (hours)</span><input type="number" id="planBudget" min="0" step="1" placeholder="Sum of phases" /></label>
+            <div class="field">
+              <span class="budget-head">
+                <label for="planBudget" id="planBudgetLabel">Budget</label>
+                <span class="seg budget-seg" id="budgetUnit" role="group" aria-label="Budget in">
+                  <button type="button" data-unit="hours" aria-pressed="true">Hours</button>
+                  <button type="button" data-unit="cost" aria-pressed="false">Total cost</button>
+                </span>
+              </span>
+              <input type="number" id="planBudget" min="0" step="any" placeholder="Optional" />
+            </div>
             <label class="field plan-desc"><span>Description</span><textarea id="planDesc" rows="2" maxlength="400" placeholder="What is this project about? Shown on the report."></textarea></label>
           </div>
         </form>

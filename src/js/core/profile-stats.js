@@ -4,6 +4,7 @@
 //
 // sessions: [{ project_id, start_ts, end_ts }] in ms, the open one included.
 import { addDays, dayKey, parseDay, startOfWeek } from './format.js';
+import { budgetOf } from '../project/estimation.js';
 
 const DAY_MS = 86_400_000;
 
@@ -150,12 +151,16 @@ export function milestones({ totalHours = 0, longestStreak = 0, endedProjects = 
 }
 
 /**
- * Projects you ended (filed) and those that came in at or under budget.
- * `projects`: your own archived projects ({ archived, budget_hours, total_seconds }).
+ * Projects you ended (filed) and those that came in at or under budget, in
+ * hours or cost (project/estimation.js). `projects`: your own archived projects
+ * ({ archived, budget_hours, budget_amount, hourly_rate, total_seconds }).
  */
 export function endedProjects(projects) {
   const ended = projects.filter((p) => p.archived);
-  const underBudget = ended.filter((p) => p.budget_hours > 0 && p.total_seconds / 3600 <= p.budget_hours);
+  const underBudget = ended.filter((p) => {
+    const b = budgetOf(p);
+    return b && b.source !== 'phases' && b.actual <= b.budget;
+  });
   return { ended: ended.length, underBudget: underBudget.length };
 }
 

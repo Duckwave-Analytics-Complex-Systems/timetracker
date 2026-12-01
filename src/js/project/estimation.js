@@ -1,7 +1,17 @@
 // How good your estimates are: finished (filed) projects with a budget,
-// actual hours / budgeted hours. Pure functions, shared with the desktop.
+// what they took / what was budgeted. Pure functions, shared with the desktop.
 //
 // A ratio of 1.18 means the work took 18% more than budgeted; 0.9 means 10% less.
+//
+// The budget is optional, and is one of (the first that applies):
+//   - hours (budget_hours): compared with the hours tracked;
+//   - a total cost (budget_amount, the project's currency): compared with the
+//     cost of the hours tracked at its hourly rate. Without a rate there's no
+//     cost to compare, so the project is left out;
+//   - neither: the sum of its phases' estimates, in hours.
+// The ratio has no unit, so projects in hours, in costs and in different
+// currencies are compared together.
+import { bill } from '../core/model.js';
 
 export const MIN_PROJECTS = 3; // finished budgeted projects before anything is shown
 export const MIN_PHASE_SAMPLES = 2; // phases with the same name before a phase line is shown
@@ -18,18 +28,50 @@ export function median(xs) {
 /** Distance from a perfect estimate; 2× over and 2× under are equally far. */
 const miss = (ratio) => Math.abs(Math.log(ratio));
 
+/** Hours estimated for each project's phases (milestones left out): project id -> hours. */
+export function phaseEstimates(phases) {
+  const out = new Map();
+  for (const ph of phases) {
+    if (ph.kind === 'milestone' || !(ph.estimated_hours > 0)) continue;
+    out.set(ph.project_id, (out.get(ph.project_id) || 0) + ph.estimated_hours);
+  }
+  return out;
+}
+
 /**
- * The samples: filed projects with a budget and tracked time, oldest first.
- * `projects`: [{ id, name, archived, archived_at, budget_hours, total_seconds }].
+ * What `p` was budgeted and what it took, in the same unit:
+ * { unit: 'hours' | 'cost', source: 'hours' | 'cost' | 'phases', budget, actual },
+ * or null when it can't be compared (no budget, or a cost without a rate).
+ * `phaseHours`: the sum of its phase estimates, the budget when none is set.
  */
-export function projectSamples(projects) {
-  return projects
-    .filter((p) => p.archived && p.budget_hours > 0 && p.total_seconds > 0)
-    .map((p) => {
-      const actual = p.total_seconds / 3600;
-      return { id: p.id, name: p.name, budget: p.budget_hours, actual, ratio: actual / p.budget_hours, endedAt: p.archived_at ?? 0 };
-    })
-    .sort((a, b) => a.endedAt - b.endedAt);
+export function budgetOf(p, phaseHours = 0) {
+  const hours = (p.total_seconds || 0) / 3600;
+  if (p.budget_hours > 0) return { unit: 'hours', source: 'hours', budget: p.budget_hours, actual: hours };
+  if (p.budget_amount > 0) {
+    return p.hourly_rate > 0
+      ? { unit: 'cost', source: 'cost', budget: p.budget_amount, actual: bill(p, p.total_seconds || 0) }
+      : null;
+  }
+  if (phaseHours > 0) return { unit: 'hours', source: 'phases', budget: phaseHours, actual: hours };
+  return null;
+}
+
+/**
+ * The samples: filed projects with a budget (see budgetOf) and tracked time,
+ * oldest first. Each: { id, name, unit, source, budget, actual, ratio, endedAt }.
+ * `projects`: [{ id, name, archived, archived_at, budget_hours, budget_amount,
+ * hourly_rate, people_count, shared, total_seconds }]; `phases` as in phaseAccuracy.
+ */
+export function projectSamples(projects, phases = []) {
+  const estimates = phaseEstimates(phases);
+  const out = [];
+  for (const p of projects) {
+    if (!p.archived || !(p.total_seconds > 0)) continue;
+    const b = budgetOf(p, estimates.get(p.id) || 0);
+    if (!b) continue;
+    out.push({ id: p.id, name: p.name, ...b, ratio: b.actual / b.budget, endedAt: p.archived_at ?? 0 });
+  }
+  return out.sort((a, b) => a.endedAt - b.endedAt);
 }
 
 /**
@@ -61,7 +103,7 @@ export function phaseAccuracy(phases, projectIds) {
  * finished projects yet (and the rest is empty).
  */
 export function estimationSummary(projects, phases = []) {
-  const samples = projectSamples(projects);
+  const samples = projectSamples(projects, phases);
   const needed = Math.max(0, MIN_PROJECTS - samples.length);
   if (needed > 0) return { count: samples.length, needed, ratio: null, trend: [], best: null, worst: null, phases: [] };
   const byMiss = [...samples].sort((a, b) => miss(a.ratio) - miss(b.ratio));
@@ -78,7 +120,7 @@ export function estimationSummary(projects, phases = []) {
   };
 }
 
-/** What a budget of `hours` usually turns into, from the median ratio (null without one). */
+/** What a budget of `hours` (or of a cost) usually turns into, from the median ratio (null without one). */
 export function likelyHours(hours, ratio) {
   if (!(hours > 0) || !(ratio > 0)) return null;
   return hours * ratio;

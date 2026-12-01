@@ -92,12 +92,14 @@ test('milestones and ended projects', () => {
     { archived: true, budget_hours: 10, total_seconds: 9 * 3600 },
     { archived: true, budget_hours: 10, total_seconds: 11 * 3600 },
     { archived: true, budget_hours: null, total_seconds: 3600 },
+    { archived: true, budget_amount: 1000, hourly_rate: 50, total_seconds: 18 * 3600 }, // $900 of $1,000
+    { archived: true, budget_amount: 1000, total_seconds: 3600 }, // no rate: no cost to compare
   ]);
-  assert.equal(ended, 3);
-  assert.equal(underBudget, 1);
+  assert.equal(ended, 5);
+  assert.equal(underBudget, 2);
   const list = milestones({ totalHours: 120, longestStreak: 8, endedProjects: ended, underBudget, goalWeeksBest: 1 });
   const earned = list.filter((m) => m.earned).map((m) => m.key);
-  assert.deepEqual(earned, ['hours10', 'hours100', 'streak7', 'ended1', 'underBudget1']);
+  assert.deepEqual(earned, ['hours10', 'hours100', 'streak7', 'ended1', 'ended5', 'underBudget1']);
   assert.equal(list.find((m) => m.key === 'hours500').value, 120);
 });
 

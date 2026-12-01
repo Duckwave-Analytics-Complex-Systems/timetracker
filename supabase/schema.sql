@@ -46,6 +46,7 @@ create table if not exists public.projects (
   start_day        text,              -- YYYY-MM-DD
   due_day          text,              -- YYYY-MM-DD
   budget_hours     double precision,
+  budget_amount    double precision,  -- total cost budget, in the project's currency; set instead of budget_hours
   final_payment    double precision,  -- total paid, entered when the project is ended
   active_phase_id  text,
   active_feature_id text,
@@ -246,6 +247,7 @@ alter table public.projects add column if not exists active_feature_id text;
 alter table public.time_entries add column if not exists feature_id text;
 alter table public.time_entries add column if not exists note text;
 alter table public.projects add column if not exists final_payment double precision;
+alter table public.projects add column if not exists budget_amount double precision;
 -- Shared sessions: where to send a device its push notifications (Expo), and
 -- in which language.
 alter table public.devices add column if not exists push_token text;

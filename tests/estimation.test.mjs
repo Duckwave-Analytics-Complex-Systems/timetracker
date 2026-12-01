@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  direction, estimationSummary, likelyHours, median, phaseAccuracy, projectSamples,
+  budgetOf, direction, estimationSummary, likelyHours, median, phaseAccuracy, projectSamples,
 } from '../src/js/project/estimation.js';
 
 const proj = (id, budget, hours, endedAt, extra = {}) => ({
@@ -24,6 +24,34 @@ test('samples skip active, unbudgeted and untracked projects', () => {
   ]);
   assert.deepEqual(s.map((x) => x.id), ['b', 'a']);
   assert.equal(s[1].ratio, 1.2);
+});
+
+test('a total cost budget is compared with the cost of the hours', () => {
+  // $2,000 at $50/h: 40 h worth. 50 h took $2,500, 25% over.
+  const p = proj('a', null, 50, 1, { budget_amount: 2000, hourly_rate: 50 });
+  const b = budgetOf(p);
+  assert.equal(b.unit, 'cost');
+  assert.equal(b.actual, 2500);
+  assert.equal(projectSamples([p])[0].ratio, 1.25);
+  // two people on an unshared project bill twice
+  assert.equal(budgetOf({ ...p, people_count: 2 }).actual, 5000);
+  // hours win over a cost
+  assert.equal(budgetOf({ ...p, budget_hours: 40 }).unit, 'hours');
+});
+
+test('a cost budget without an hourly rate is left out', () => {
+  const p = proj('a', null, 50, 1, { budget_amount: 2000 });
+  assert.equal(budgetOf(p), null);
+  assert.equal(projectSamples([p]).length, 0);
+});
+
+test('without a budget, the phase estimates are the budget', () => {
+  const ph = (project_id, est, kind = 'phase') => ({ project_id, name: 'X', kind, estimated_hours: est, spent_seconds: 0 });
+  const s = projectSamples([proj('a', null, 12, 1), proj('b', null, 5, 2)], [
+    ph('a', 6), ph('a', 4), ph('a', 99, 'milestone'),
+  ]);
+  assert.deepEqual(s.map((x) => [x.id, x.source, x.budget]), [['a', 'phases', 10]]);
+  assert.equal(s[0].ratio, 1.2);
 });
 
 test('nothing is shown before 3 finished projects', () => {

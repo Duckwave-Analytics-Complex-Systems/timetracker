@@ -37,7 +37,7 @@ export const api = {
 
   // ---- schedule / project window
   projectDetail: (id) => invoke('get_project_detail', { id }),
-  /** plan: { description, start_day, due_day, budget_hours } */
+  /** plan: { description, start_day, due_day, budget_hours, budget_amount } (one budget or neither) */
   updatePlan: (id, plan) => invoke('update_project_plan', { id, plan }),
   /** phase: { id?, project_id, name, kind, color, start_day, end_day, estimated_hours, progress } */
   savePhase: (phase) => invoke('save_phase', { phase }),
