@@ -3,7 +3,7 @@
 // passed due date, budget hours still to do before it, pending items, and
 // having been worked on lately; the top few make the plan.
 import { addDays, dayKey, daysBetween, parseDay } from '../core/format.js';
-import { budgetHours } from '../core/model.js';
+import { budgetHours, countdownDay } from '../core/model.js';
 import { isWorkingDay } from '../core/profile-stats.js';
 
 export const PLAN_SIZE = 3;
@@ -37,7 +37,7 @@ export function planToday(projects, { today = new Date(), pending = new Map(), w
     let score = 0;
     let hours = null;
 
-    const due = parseDay(p.due_day || p.last_end_day);
+    const due = parseDay(countdownDay(p.due_day, p.last_end_day, start));
     const budget = budgetHours(p) ?? (p.estimated_hours > 0 ? p.estimated_hours : null);
     const left = budget != null ? budget - (p.total_seconds || 0) / 3600 : null;
     if (due) {

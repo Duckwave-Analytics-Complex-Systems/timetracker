@@ -3,7 +3,7 @@
 // The backend owns the truth: a running project has `run_started_at`, and
 // the open session is only written to the DB when it closes. Everything
 // "live" on screen is derived here from that one timestamp.
-import { dayKey } from './format.js';
+import { dayKey, parseDay } from './format.js';
 
 /** Seconds of the open session (0 if not running). */
 export function openSessionSeconds(p, now = Date.now()) {
@@ -36,6 +36,18 @@ export function budgetHours(p) {
   if (p.budget_hours > 0) return p.budget_hours;
   const perHour = (p.hourly_rate || 0) * billedPeople(p);
   return p.budget_amount > 0 && perHour > 0 ? p.budget_amount / perHour : null;
+}
+
+/**
+ * The date to count down to ("YYYY-MM-DD") or null: the project's own due
+ * date, else its last phase's end while that's still ahead. Phase dates are
+ * filled in for you, so once they pass they're no reason to be late; only a
+ * due date you set is (metrics.js does the same for health).
+ */
+export function countdownDay(dueDay, lastPhaseEnd, today = new Date()) {
+  if (parseDay(dueDay)) return dueDay;
+  const end = parseDay(lastPhaseEnd);
+  return end && end >= new Date(today.getFullYear(), today.getMonth(), today.getDate()) ? lastPhaseEnd : null;
 }
 
 /**

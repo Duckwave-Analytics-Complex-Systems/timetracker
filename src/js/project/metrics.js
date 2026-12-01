@@ -40,8 +40,16 @@ export function phaseStatusLabel(row) {
 }
 
 const sum = (items, f) => items.reduce((a, x) => a + f(x), 0);
-const minDate = (ds) => (ds.length ? new Date(Math.min(...ds)) : null);
-const maxDate = (ds) => (ds.length ? new Date(Math.max(...ds)) : null);
+// Dates that don't parse (a phase synced without them) are left out.
+const minDate = (ds) => (ds.filter(Boolean).length ? new Date(Math.min(...ds.filter(Boolean))) : null);
+const maxDate = (ds) => (ds.filter(Boolean).length ? new Date(Math.max(...ds.filter(Boolean))) : null);
+
+/** A phase's length in days, ends included; 1 without dates. */
+function phaseDays(ph) {
+  const s = parseDay(ph.start_day);
+  const e = parseDay(ph.end_day);
+  return s && e ? daysBetween(s, e) + 1 : 1;
+}
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /**
@@ -71,6 +79,7 @@ export function withLiveTime({ project, phases, features, sessions, daily, membe
 function plannedAt(ph, day) {
   const s = parseDay(ph.start_day);
   const e = parseDay(ph.end_day);
+  if (!s || !e) return 0; // no dates: nothing is expected of it yet
   return clamp(daysBetween(s, day) / (daysBetween(s, e) + 1), 0, 1);
 }
 
@@ -98,11 +107,14 @@ export function computeMetrics({ project, phases, features, daily, totalSeconds 
     totalDays = daysBetween(start, due) + 1;
     timelineElapsed = clamp(daysBetween(start, today) / totalDays, 0, 1);
     daysLeft = daysBetween(today, due);
+    // Only a due date you set can be overdue: past the phases' last end,
+    // without one, there's simply no countdown (see health below).
+    if (daysLeft < 0 && !parseDay(project.due_day)) daysLeft = null;
   }
 
   // ---- completion vs plan
   const byEstimate = estimatedH > 0;
-  const weightOf = (p) => (byEstimate ? p.estimated_hours : daysBetween(parseDay(p.start_day), parseDay(p.end_day)) + 1);
+  const weightOf = (p) => (byEstimate ? p.estimated_hours : phaseDays(p));
   const totalWeight = sum(work, weightOf);
   const hasPhases = work.length > 0 && totalWeight > 0;
   const completion = hasPhases ? sum(work, (p) => weightOf(p) * p.progress / 100) / totalWeight : null;
@@ -126,6 +138,7 @@ export function computeMetrics({ project, phases, features, daily, totalSeconds 
     const pSpentH = p.spent_seconds / 3600;
     let status;
     if (p.progress >= 100) status = 'done';
+    else if (!s || !e) status = pSpentH > 0 || p.progress > 0 ? 'active' : 'upcoming';
     else if (today > e) status = 'overdue';
     else if (today < s) status = pSpentH > 0 || p.progress > 0 ? 'active' : 'upcoming';
     else status = 'active';
@@ -170,8 +183,15 @@ export function computeMetrics({ project, phases, features, daily, totalSeconds 
       level = Math.max(level, lvl);
       note(lvl === 2 ? 'bad' : 'warn', code, args, text);
     };
-    if (daysLeft != null && daysLeft < 0) flag(2, 'due_passed', { days: -daysLeft }, `The due date passed ${plural(-daysLeft, 'day')} ago.`);
-    if (completion != null && planned != null) {
+    // Being late needs a deadline you set: without the project's own due date
+    // the dates are only the phases' (filled in for you when they're added),
+    // so progress is shown against them but never counts as behind.
+    const deadline = !!parseDay(project.due_day);
+    if (!deadline && (hasPhases || timelineElapsed != null)) {
+      note('ok', 'no_deadline', {}, 'No due date: set one in the Schedule tab to know if the project is on time.');
+    }
+    if (deadline && daysLeft != null && daysLeft < 0) flag(2, 'due_passed', { days: -daysLeft }, `The due date passed ${plural(-daysLeft, 'day')} ago.`);
+    if (deadline && completion != null && planned != null) {
       const gap = completion - planned;
       const args = { completion, planned };
       if (gap < -0.15) flag(2, 'well_behind', args, `Work done (${pct(completion)}) is well behind the plan (${pct(planned)} expected by today).`);
@@ -182,14 +202,14 @@ export function computeMetrics({ project, phases, features, daily, totalSeconds 
     if (budgetUsed != null) {
       if (budgetUsed > 1) flag(2, 'over_budget', { spentH, budgetH, budgetUsed }, `Over budget: ${fmtHours(spentH)} spent of ${fmtHours(budgetH)} (${pct(budgetUsed)}).`);
       else if (efficiency != null && efficiency < 0.8) flag(1, 'hours_ahead', { budgetUsed, completion }, `Hours are running ahead of progress: ${pct(budgetUsed)} of the budget spent for ${pct(completion)} of the work.`);
-      else if (efficiency == null && timelineElapsed != null && budgetUsed > timelineElapsed + 0.15) flag(1, 'budget_vs_time', { budgetUsed, timelineElapsed }, `${pct(budgetUsed)} of the budget spent with ${pct(timelineElapsed)} of the timeline elapsed.`);
+      else if (deadline && efficiency == null && timelineElapsed != null && budgetUsed > timelineElapsed + 0.15) flag(1, 'budget_vs_time', { budgetUsed, timelineElapsed }, `${pct(budgetUsed)} of the budget spent with ${pct(timelineElapsed)} of the timeline elapsed.`);
       else if (efficiency != null && efficiency >= 1.05) note('ok', 'efficient', { efficiency }, `Efficient: progress is costing fewer hours than planned (${efficiency.toFixed(2)}× earned per hour spent).`);
     }
-    if (forecastFinish && due && daysLeft >= 0 && forecastFinish > due) {
+    if (deadline && forecastFinish && due && daysLeft >= 0 && forecastFinish > due) {
       flag(1, 'late_forecast', { weeklyPace, forecastFinish }, `At the recent pace (${fmtHours(weeklyPace)}/week) the remaining work would end around ${fmtDate(forecastFinish)}, after the due date.`);
     }
     const overdue = phaseRows.filter((r) => r.status === 'overdue');
-    if (overdue.length) {
+    if (deadline && overdue.length) {
       const names = overdue.map((r) => r.name);
       flag(1, 'overdue_items', { count: names.length, names }, `${plural(overdue.length, 'item')} past their date and not finished: ${names.join(', ')}.`);
     }
@@ -215,7 +235,7 @@ export function summarySentence(name, m) {
   if (m.completion != null) parts.push(`${name} is ${pct(m.completion)} complete`);
   else parts.push(`${fmtHours(m.spentH)} have been tracked on ${name}`);
   if (m.budgetH) parts.push(`${fmtHours(m.spentH)} of the ${fmtHours(m.budgetH)} budget are spent (${pct(m.budgetUsed)})`);
-  if (m.timelineElapsed != null) {
+  if (m.timelineElapsed != null && m.daysLeft != null) {
     const left = m.daysLeft >= 0 ? `${plural(m.daysLeft, 'day')} left` : `${plural(-m.daysLeft, 'day')} past due`;
     parts.push(`${pct(m.timelineElapsed)} of the timeline has elapsed (${left})`);
   }
@@ -267,7 +287,7 @@ export function burnupSeries(daily, m, phases) {
   if (m.budgetH) {
     planned = [];
     const byEstimate = work.some((p) => p.estimated_hours > 0);
-    const weightOf = (p) => (byEstimate ? p.estimated_hours : daysBetween(parseDay(p.start_day), parseDay(p.end_day)) + 1);
+    const weightOf = (p) => (byEstimate ? p.estimated_hours : phaseDays(p));
     const W = sum(work, weightOf);
     for (let i = 0; i < days; i++) {
       const next = addDays(start, i + 1); // end of day i
