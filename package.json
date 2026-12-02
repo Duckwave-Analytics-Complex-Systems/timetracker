@@ -1,7 +1,7 @@
 {
-  "name": "timetrack-widget",
+  "name": "TimeTrack",
   "version": "6.5.1",
-  "description": "Lightweight cross-platform billable time tracking widget",
+  "description": "TimeTrack is a time tracking app for freelancers and teams. It helps you track your time, manage your projects, and generate reports.",
   "private": true,
   "author": "Duckwave Physics Inspired, Modeling and Analytics",
   "contributors": [
