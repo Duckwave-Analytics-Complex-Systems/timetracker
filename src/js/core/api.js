@@ -30,6 +30,8 @@ export const api = {
   setRunNote: (projectId, note) => invoke('set_run_note', { projectId, note }),
   setEntryNote: (entryId, note) => invoke('set_entry_note', { entryId, note }),
   deleteEntry: (entryId) => invoke('delete_entry', { entryId }),
+  /** who: a user id, 'former' (people who left) or null (everyone). Filtered in the database. */
+  listSessions: (projectId, who = null) => invoke('list_sessions', { projectId, who }),
   sync: () => invoke('sync'),
   takeRecoveredRuns: () => invoke('take_recovered_runs'),
   setActivePhase: (projectId, phaseId) => invoke('set_active_phase', { projectId, phaseId }),

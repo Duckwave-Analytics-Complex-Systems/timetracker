@@ -76,6 +76,7 @@ fn main() {
             commands::set_run_note,
             commands::set_entry_note,
             commands::delete_entry,
+            commands::list_sessions,
             commands::pause_timer,
             commands::sync,
             commands::take_recovered_runs,

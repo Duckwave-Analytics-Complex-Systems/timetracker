@@ -54,6 +54,9 @@ pub struct Session {
     pub user_name: Option<String>,
 }
 
+/// `list_sessions_by`'s `who` for time by people who have left the project.
+pub const FORMER_MEMBERS: &str = "former";
+
 /// A note from a form: trimmed, and empty means no note.
 fn clean_note(note: Option<&str>) -> Option<&str> {
     note.map(str::trim).filter(|n| !n.is_empty())
@@ -242,21 +245,34 @@ impl Db {
         Ok(true)
     }
 
-    /// A project's closed sessions, newest first.
+    /// A project's closed sessions, newest first, everyone's.
     pub fn list_sessions(&self, project_id: &str) -> SqlResult<Vec<Session>> {
+        self.list_sessions_by(project_id, None)
+    }
+
+    /// A project's closed sessions, newest first, tracked by `who`: a user id,
+    /// [`FORMER_MEMBERS`] (people no longer in the project) or `None` for
+    /// everyone. Filtered in the query, for the History tab's person filter.
+    pub fn list_sessions_by(&self, project_id: &str, who: Option<&str>) -> SqlResult<Vec<Session>> {
         let conn = self.conn();
         let mut stmt = conn.prepare(
-            "SELECT e.id, e.start_ts, e.end_ts, e.seconds, e.phase_id, e.feature_id, e.note, e.user_id IS NULL,
+            "WITH me AS (SELECT (SELECT value FROM sync_meta WHERE key = 'user_id') AS id)
+             SELECT e.id, e.start_ts, e.end_ts, e.seconds, e.phase_id, e.feature_id, e.note, e.user_id IS NULL,
                     CASE WHEN (SELECT COUNT(*) FROM project_members m WHERE m.project_id = e.project_id) > 1
                            OR EXISTS (SELECT 1 FROM time_entries o WHERE o.project_id = e.project_id AND o.user_id IS NOT NULL)
                     THEN COALESCE((SELECT m.display_name FROM project_members m WHERE m.project_id = e.project_id
-                                   AND m.user_id = COALESCE(e.user_id, (SELECT value FROM sync_meta WHERE key = 'user_id'))),
+                                   AND m.user_id = COALESCE(e.user_id, me.id)),
                                   'Former member')
                     END
-             FROM time_entries e
-             WHERE e.project_id = ?1 ORDER BY e.start_ts DESC",
+             FROM time_entries e, me
+             WHERE e.project_id = ?1
+               AND (?2 IS NULL
+                    OR (?2 = ?3 AND NOT EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = e.project_id
+                                                 AND m.user_id = COALESCE(e.user_id, me.id)))
+                    OR (?2 <> ?3 AND COALESCE(e.user_id, me.id) = ?2))
+             ORDER BY e.start_ts DESC",
         )?;
-        let rows = stmt.query_map(params![project_id], |r| {
+        let rows = stmt.query_map(params![project_id, who, FORMER_MEMBERS], |r| {
             Ok(Session {
                 id: r.get(0)?,
                 start_ts: r.get(1)?,

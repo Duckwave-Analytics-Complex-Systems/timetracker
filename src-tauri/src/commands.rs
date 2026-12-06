@@ -170,6 +170,13 @@ pub fn delete_entry(app: AppHandle, db: State<Db>, entry_id: String) -> CmdResul
     Ok(())
 }
 
+/// A project's sessions tracked by one person (History tab's filter): a user
+/// id, "former" for people who have left, or none for everyone.
+#[tauri::command]
+pub fn list_sessions(db: State<Db>, project_id: String, who: Option<String>) -> CmdResult<Vec<Session>> {
+    db.list_sessions_by(&project_id, who.as_deref()).map_err(msg)
+}
+
 /// Runs a watchdog check right now. The frontend calls this when its own
 /// clock jumps (it was just woken up), instead of waiting for the next tick.
 #[tauri::command]

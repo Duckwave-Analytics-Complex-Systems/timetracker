@@ -54,6 +54,7 @@ async function load() {
     applyMoneyProfile(cloud?.profile); // your currency and exchange rates, from the phone
     const orgId = detail.project.org_id;
     orgPeople = orgId && orgs.some((o) => o.id === orgId) ? await api.orgMembers(orgId).catch(() => []) : [];
+    await loadHistory(); // a filtered History follows changes too
   } catch (err) {
     console.error(err);
     appWindow.close(); // the project was deleted
@@ -305,12 +306,50 @@ $('featuresHost').addEventListener('click', (e) => {
 
 // ---------------------------------------------------------------- history tab
 
+// Whose sessions History shows: null (everyone), 'former' or a user id. The
+// rows come filtered from the database (api.listSessions), not from `detail`.
+let historyWho = null;
+let historySessions = null; // the filtered rows, while historyWho is set
+
+/** Loads the filtered rows for `historyWho` (none needed for everyone). */
+async function loadHistory() {
+  historySessions = historyWho ? await api.listSessions(PROJECT_ID, historyWho).catch(() => []) : null;
+}
+
+/** Everyone, each person in the project and, if they tracked time, former members. Shared projects only. */
+function renderHistoryFilter(members) {
+  const shared = members.length > 1;
+  $('historyFilter').classList.toggle('hidden', !shared);
+  if (!shared) return;
+  const options = [
+    { key: '', name: 'Everyone' },
+    ...members.map((m) => ({
+      key: m.role === 'former' ? 'former' : m.user_id,
+      name: m.role === 'former' ? 'Former members' : m.is_me ? 'You' : m.display_name,
+    })),
+  ];
+  $('historyWho').innerHTML = options.map((o) =>
+    `<button type="button" data-who="${escapeHtml(o.key)}" aria-pressed="${(historyWho ?? '') === o.key}">${escapeHtml(o.name)}</button>`).join('');
+}
+
 function renderHistory(live) {
-  const rows = sessionRows(live);
+  // A person who left meanwhile: back to everyone.
+  const keys = live.members.map((m) => (m.role === 'former' ? 'former' : m.user_id));
+  if (historyWho && !keys.includes(historyWho)) { historyWho = null; historySessions = null; }
+  renderHistoryFilter(live.members);
+  const rows = sessionRows({ ...live, sessions: historySessions ?? live.sessions });
   $('historyHost').innerHTML = rows.length
     ? sessionTableHtml(rows, { editable: !live.project.archived })
-    : '<div class="empty-note">No sessions yet. Each time the timer stops, the session appears here.</div>';
+    : `<div class="empty-note">${historyWho ? 'No sessions by this person.' : 'No sessions yet. Each time the timer stops, the session appears here.'}</div>`;
 }
+
+$('historyWho').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-who]');
+  if (!b) return;
+  historyWho = b.dataset.who || null;
+  await loadHistory();
+  render();
+});
 
 $('historyHost').addEventListener('click', (e) => {
   const id = e.target.closest('tr[data-session]')?.dataset.session;

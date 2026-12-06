@@ -353,3 +353,6 @@
 
 /* The report on the free plan (js/core/premium-ui.js) */
 .report-locked { max-width: 360px; margin: 40px auto; }
+
+/* History: whose sessions to show (shared projects) */
+.history-filter { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; font-size: 12px; }

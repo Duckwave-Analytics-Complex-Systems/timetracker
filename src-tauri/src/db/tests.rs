@@ -726,6 +726,25 @@ mod cloud {
     }
 
     #[test]
+    fn history_filters_sessions_by_who_tracked_them() {
+        let db = shared_project("share_filter");
+        db.start_project("a", T0).unwrap();
+        db.stop_timer(T0 + 60_000).unwrap();
+        let mut gone = teammate_entry("a@1@cy", 20);
+        gone["user_id"] = Value::String("cy".into()); // tracked by someone no longer in the project
+        db.apply_remote(Entity::Entry, &[teammate_entry("a@1@bob", 30), gone]).unwrap();
+
+        let ids = |who: Option<&str>| -> Vec<(i64, bool)> {
+            db.list_sessions_by("a", who).unwrap().into_iter().map(|s| (s.seconds, s.mine)).collect()
+        };
+        assert_eq!(ids(None).len(), 3);
+        assert_eq!(ids(Some("ann")), vec![(60, true)], "yours, stored without a user id");
+        assert_eq!(ids(Some("bob")), vec![(30, false)]);
+        assert_eq!(ids(Some(crate::db::timer::FORMER_MEMBERS)), vec![(20, false)]);
+        assert!(ids(Some("nobody")).is_empty());
+    }
+
+    #[test]
     fn resetting_a_shared_project_removes_only_your_time() {
         let db = shared_project("share_reset");
         db.start_project("a", T0).unwrap();
