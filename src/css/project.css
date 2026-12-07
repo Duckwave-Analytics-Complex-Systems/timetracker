@@ -125,6 +125,7 @@
 .ptable td { padding: 7px 8px; border-bottom: 1px solid rgba(38,42,55,.7); }
 .ptable tfoot td { font-weight: 600; border-bottom: none; border-top: 1px solid var(--border-hair); }
 .ptable .num { text-align: right; white-space: nowrap; font-family: var(--font-mono); font-size: 11.5px; }
+.ptable .phase-desc { margin: 3px 0 0 14px; font-size: 11px; line-height: 1.4; color: var(--text-muted); white-space: pre-line; }
 .ptable .nowrap { white-space: nowrap; color: var(--text-muted); }
 .ptable .over { color: var(--status-bad); }
 .ptable .muted-row td { color: var(--text-muted); }

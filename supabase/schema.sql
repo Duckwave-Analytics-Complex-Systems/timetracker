@@ -67,6 +67,7 @@ create table if not exists public.phases (
   progress         integer,
   sort_order       integer,
   created_at       bigint,
+  description      text,              -- what the phase is about; null = none
   deleted          boolean not null default false,
   updated_at       timestamptz not null default clock_timestamp()
 );
@@ -248,6 +249,7 @@ alter table public.time_entries add column if not exists feature_id text;
 alter table public.time_entries add column if not exists note text;
 alter table public.projects add column if not exists final_payment double precision;
 alter table public.projects add column if not exists budget_amount double precision;
+alter table public.phases add column if not exists description text;
 -- Shared sessions: where to send a device its push notifications (Expo), and
 -- in which language.
 alter table public.devices add column if not exists push_token text;

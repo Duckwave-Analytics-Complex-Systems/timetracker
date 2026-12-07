@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 const dialog = $('phaseDialog');
 const form = $('phaseForm');
 const nameInput = $('phaseName');
+const descInput = $('phaseDescription');
 const startInput = $('phaseStart');
 const endInput = $('phaseEnd');
 const estimateInput = $('phaseEstimate');
@@ -32,6 +33,7 @@ function setKind(k) {
   $('phaseWorkFields').classList.toggle('hidden', ms);
   $('phaseProgressField').classList.toggle('hidden', ms);
   $('phaseReachedField').classList.toggle('hidden', !ms);
+  descInput.placeholder = ms ? 'What has to be ready by this date.' : 'What this phase covers, what it delivers, what done looks like.';
   updateHints();
 }
 
@@ -78,6 +80,7 @@ function newPhaseDefaults(project, phases, k) {
     estimated_hours: 0,
     progress: 0,
     spent_seconds: 0,
+    description: '',
   };
 }
 
@@ -90,6 +93,7 @@ export function openPhaseDialog({ project, phases, phase = null, newKind = 'phas
   editing = { phase, projectId: project.id };
   $('phaseDialogTitle').textContent = phase ? `Edit ${p.kind === 'milestone' ? 'milestone' : 'phase'}` : `New ${newKind}`;
   nameInput.value = p.name;
+  descInput.value = p.description || '';
   startInput.value = p.start_day;
   endInput.value = p.end_day;
   estimateInput.value = p.estimated_hours || '';
@@ -117,6 +121,7 @@ form.addEventListener('submit', async (e) => {
     end_day: ms ? startInput.value : endInput.value,
     estimated_hours: ms ? 0 : parseFloat(estimateInput.value) || 0,
     progress: ms ? (reachedInput.checked ? 100 : 0) : parseInt(progressInput.value, 10) || 0,
+    description: descInput.value,
   };
   try {
     await api.savePhase(input); // the backend validates and normalises

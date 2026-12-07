@@ -380,7 +380,7 @@ fn row_json(conn: &Connection, entity: Entity, id: &str) -> SqlResult<Option<Val
         Entity::Phase => conn
             .query_row(
                 "SELECT id, project_id, name, kind, color, start_day, end_day, estimated_hours,
-                        progress, sort_order, created_at
+                        progress, sort_order, created_at, description
                  FROM phases WHERE id = ?1",
                 params![id],
                 |r| {
@@ -396,6 +396,7 @@ fn row_json(conn: &Connection, entity: Entity, id: &str) -> SqlResult<Option<Val
                         "progress": r.get::<_, i64>(8)?,
                         "sort_order": r.get::<_, i64>(9)?,
                         "created_at": r.get::<_, i64>(10)?,
+                        "description": r.get::<_, Option<String>>(11)?,
                         "deleted": false,
                     }))
                 },
@@ -551,15 +552,18 @@ fn apply_phase(conn: &Connection, v: &Value) -> SqlResult<bool> {
     if !project_exists(conn, &project_id)? {
         return Ok(false); // its project was deleted here
     }
+    // A row without the description column (a server not migrated yet) keeps ours.
+    let has_description = v.get("description").is_some();
     conn.execute(
         "INSERT INTO phases (id, project_id, name, kind, color, start_day, end_day,
-                             estimated_hours, progress, sort_order, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                             estimated_hours, progress, sort_order, created_at, description)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT(id) DO UPDATE SET
             project_id = excluded.project_id, name = excluded.name, kind = excluded.kind,
             color = excluded.color, start_day = excluded.start_day, end_day = excluded.end_day,
             estimated_hours = excluded.estimated_hours, progress = excluded.progress,
-            sort_order = excluded.sort_order, created_at = excluded.created_at",
+            sort_order = excluded.sort_order, created_at = excluded.created_at,
+            description = CASE WHEN ?13 THEN excluded.description ELSE phases.description END",
         params![
             id,
             project_id,
@@ -572,6 +576,8 @@ fn apply_phase(conn: &Connection, v: &Value) -> SqlResult<bool> {
             i(v, "progress").unwrap_or(0),
             i(v, "sort_order").unwrap_or(0),
             i(v, "created_at").unwrap_or(0),
+            s(v, "description"),
+            has_description,
         ],
     )?;
     Ok(true)

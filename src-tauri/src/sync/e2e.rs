@@ -54,6 +54,7 @@ impl Device {
             end_day: "2027-01-02".into(),
             estimated_hours: 0.0,
             progress: 0,
+            description: None,
         };
         self.db.save_phase(&input, T0).unwrap()
     }

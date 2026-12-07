@@ -88,6 +88,7 @@ export const REPORT_CSS = `
 .rpt .ptable tfoot td { font-weight: 700; border-bottom: none; border-top: 2px solid var(--line); }
 .rpt .ptable .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rpt .ptable .nowrap { white-space: nowrap; }
+.rpt .ptable .phase-desc { margin: 3px 0 0 14px; font-size: 11px; line-height: 1.4; color: var(--ink-3); white-space: pre-line; }
 .rpt .ptable .session-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .rpt .ptable .over { color: var(--bad); font-weight: 700; }
 .rpt .muted-row td { color: var(--ink-3); }

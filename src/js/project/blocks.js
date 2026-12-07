@@ -109,7 +109,7 @@ export function phaseTableHtml(m) {
     const dates = ms ? fmtDay(r.start_day, true) : `${fmtDay(r.start_day)} → ${fmtDay(r.end_day, true)}`;
     return `
       <tr>
-        <td><span class="dot${ms ? ' ms' : ''}" style="background:var(--cat-${r.color + 1})"></span>${escapeHtml(r.name)}</td>
+        <td><span class="dot${ms ? ' ms' : ''}" style="background:var(--cat-${r.color + 1})"></span>${escapeHtml(r.name)}${r.description ? `<div class="phase-desc">${escapeHtml(r.description)}</div>` : ''}</td>
         <td class="nowrap">${dates}</td>
         <td>${pill(st.tone, st.text)}</td>
         <td class="num"><span class="mini"><span style="width:${r.progress}%;background:var(--cat-${r.color + 1})"></span></span>${r.progress}%</td>

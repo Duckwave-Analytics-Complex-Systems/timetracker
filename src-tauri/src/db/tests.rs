@@ -40,6 +40,7 @@ fn phase_input(project_id: &str, name: &str) -> PhaseInput {
         end_day: "2026-10-10".into(),
         estimated_hours: 10.0,
         progress: 0,
+        description: None,
     }
 }
 
@@ -796,6 +797,54 @@ mod cloud {
         db.apply_remote(Entity::Project, &[row]).unwrap();
         assert_eq!(project(&db, "a").name, "Renamed");
         assert_eq!(project(&db, "a").active_feature_id.as_deref(), Some("f"));
+    }
+
+    #[test]
+    fn a_phase_description_is_saved_synced_and_kept_from_older_servers() {
+        let db = fresh("phase_description");
+        db.create_project("a", "A", 10.0, 1, T0).unwrap();
+
+        // trimmed; blank means none
+        let mut input = phase_input("a", "Design");
+        input.description = Some("  Wireframes and the style guide.  ".into());
+        let id = db.save_phase(&input.clone().normalized().unwrap(), T0).unwrap();
+        let desc = |db: &Db| db.list_phases("a").unwrap()[0].description.clone();
+        assert_eq!(desc(&db).as_deref(), Some("Wireframes and the style guide."));
+        let mut blank = phase_input("a", "Design");
+        blank.id = Some(id.clone());
+        blank.description = Some("   ".into());
+        db.save_phase(&blank.normalized().unwrap(), T0).unwrap();
+        assert_eq!(desc(&db), None);
+
+        // capped
+        let mut long = phase_input("a", "Design");
+        long.description = Some("x".repeat(crate::db::phases::PHASE_DESCRIPTION_MAX + 50));
+        assert_eq!(long.normalized().unwrap().description.unwrap().chars().count(), crate::db::phases::PHASE_DESCRIPTION_MAX);
+
+        // pushed with the row
+        input.id = Some(id.clone());
+        db.save_phase(&input.normalized().unwrap(), T0).unwrap();
+        let pushed = db.pending(Entity::Phase, 10).unwrap();
+        assert_eq!(pushed[0].row.as_ref().unwrap()["description"], "Wireframes and the style guide.");
+        db.ack(Entity::Phase, &pushed).unwrap();
+
+        let remote = |extra: Value| {
+            let mut v = serde_json::json!({
+                "id": id, "project_id": "a", "name": "Design", "kind": "phase", "color": 0,
+                "start_day": "2026-10-01", "end_day": "2026-10-10", "estimated_hours": 10.0,
+                "progress": 0, "sort_order": 0, "created_at": T0,
+            });
+            v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            v
+        };
+        // a server without the column sends no description: ours stays
+        db.apply_remote(Entity::Phase, &[remote(serde_json::json!({}))]).unwrap();
+        assert_eq!(desc(&db).as_deref(), Some("Wireframes and the style guide."));
+        // one with it wins, including clearing it
+        db.apply_remote(Entity::Phase, &[remote(serde_json::json!({ "description": "Mockups first." }))]).unwrap();
+        assert_eq!(desc(&db).as_deref(), Some("Mockups first."));
+        db.apply_remote(Entity::Phase, &[remote(serde_json::json!({ "description": null }))]).unwrap();
+        assert_eq!(desc(&db), None);
     }
 
     #[test]

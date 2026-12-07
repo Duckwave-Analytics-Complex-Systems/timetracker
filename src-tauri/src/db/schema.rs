@@ -124,7 +124,8 @@ const TABLES: &str = "
         estimated_hours  REAL NOT NULL DEFAULT 0,
         progress         INTEGER NOT NULL DEFAULT 0, -- 0..100, set by the user
         sort_order       INTEGER NOT NULL DEFAULT 0,
-        created_at       INTEGER NOT NULL
+        created_at       INTEGER NOT NULL,
+        description      TEXT                        -- v6.6: what the phase is about; NULL = none
     );
 
     -- v6: named pieces of work, tracked independently of phases.
@@ -174,6 +175,7 @@ pub(super) fn migrate(conn: &mut Connection) -> SqlResult<()> {
     ensure_column(conn, "projects", "final_payment", "REAL")?; // v6.2
     ensure_column(conn, "projects", "org_id", "TEXT")?; // v6.3
     ensure_column(conn, "projects", "budget_amount", "REAL")?; // v6.4
+    ensure_column(conn, "phases", "description", "TEXT")?; // v6.6
 
     conn.execute_batch(INDEXES)?;
     conn.execute_batch(super::sync::SYNC_TABLES)?; // v6
@@ -210,7 +212,15 @@ pub(super) fn migrate(conn: &mut Connection) -> SqlResult<()> {
         tx.pragma_update(None, "user_version", 7)?;
         tx.commit()?;
     }
-    // Next data migration: `if version < 8 { ... user_version = 8 }`.
+    if version < 8 {
+        // Phases pulled before description was kept would blank it on their
+        // next push: pull them again.
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM sync_meta WHERE key = 'cursor:phases'", [])?;
+        tx.pragma_update(None, "user_version", 8)?;
+        tx.commit()?;
+    }
+    // Next data migration: `if version < 9 { ... user_version = 9 }`.
     Ok(())
 }
 
